@@ -21,7 +21,8 @@ export interface StrengthSet {
   id?: string;
   exerciseId: string; // gehört zu einer StrengthExercise
   date: string; // ISO date (YYYY-MM-DD)
-  reps: number;
+  reps: number | string;
+  performanceType?: "reps" | "time";
   weightKg: number | "bodyweight";
   isPr?: boolean;
   notes?: string;

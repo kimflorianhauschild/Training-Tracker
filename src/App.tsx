@@ -41,6 +41,20 @@ type Screen =
       exerciseName: string;
     };
 
+type ConfirmRequest = {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => void | Promise<void>;
+};
+
+type EditNameRequest = {
+  title: string;
+  label: string;
+  value: string;
+  onSave: (name: string) => void | Promise<void>;
+};
+
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -53,6 +67,30 @@ function formatDate(iso: string): string {
     month: "2-digit",
     year: "numeric"
   });
+}
+
+function formatNumber(value: number | string): string {
+  const numericValue =
+    typeof value === "number"
+      ? value
+      : Number(String(value).trim().replace(",", "."));
+  if (!Number.isFinite(numericValue)) {
+    return String(value).replace(".", ",");
+  }
+  return numericValue.toLocaleString("de-DE", {
+    maximumFractionDigits: 2
+  });
+}
+
+function formatWeight(value: number | string | "bodyweight"): string {
+  return value === "bodyweight" ? "Körpergewicht" : `${formatNumber(value)} kg`;
+}
+
+function formatStrengthPerformance(set: StrengthSet): string {
+  if (set.performanceType === "time") {
+    return `${set.reps} mit ${formatWeight(set.weightKg)}`;
+  }
+  return `${formatNumber(set.reps)} × ${formatWeight(set.weightKg)}`;
 }
 
 function groupByDate<T extends { date: string }>(items: T[]): [string, T[]][] {
@@ -109,6 +147,11 @@ function UndoToast({ onUndo }: { onUndo: () => void }) {
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>({ name: "home" });
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(
+    null
+  );
+  const [editNameRequest, setEditNameRequest] =
+    useState<EditNameRequest | null>(null);
 
   useEffect(() => {
     const historyState = window.history.state as {
@@ -155,7 +198,7 @@ export default function App() {
           : screen.name === "exercise"
             ? ""
             : "";
-  const title =
+  const baseTitle =
     screen.name === "areas"
       ? "Kraftsport"
       : screen.name === "exercises"
@@ -163,6 +206,7 @@ export default function App() {
         : screen.name === "exercise"
           ? screen.exerciseName
           : "Training Tracker";
+  const title = baseTitle;
 
   return (
       <div className="app">
@@ -179,6 +223,8 @@ export default function App() {
         {screen.name === "hangboard" && <HangboardView />}
         {screen.name === "areas" && (
           <StrengthAreasView
+            onRequestConfirm={(request) => setConfirmRequest(request)}
+            onRequestEdit={(request) => setEditNameRequest(request)}
             onOpen={(areaId, areaName) =>
               navigate({ name: "exercises", areaId, areaName })
             }
@@ -187,6 +233,8 @@ export default function App() {
         {screen.name === "exercises" && (
           <StrengthExercisesView
             areaId={screen.areaId}
+            onRequestConfirm={(request) => setConfirmRequest(request)}
+            onRequestEdit={(request) => setEditNameRequest(request)}
             onOpen={(exerciseId, exerciseName) =>
               navigate({
                 name: "exercise",
@@ -206,6 +254,18 @@ export default function App() {
       </main>
 
       <LoginDialog />
+      {confirmRequest && (
+        <ConfirmDialog
+          request={confirmRequest}
+          onClose={() => setConfirmRequest(null)}
+        />
+      )}
+      {editNameRequest && (
+        <EditNameDialog
+          request={editNameRequest}
+          onClose={() => setEditNameRequest(null)}
+        />
+      )}
     </div>
   );
 }
@@ -309,6 +369,149 @@ function LoginDialog() {
           </button>
           <button type="submit" className="primary">
             {submitLabels[ui.type] ?? "Bestätigen"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ConfirmDialog({
+  request,
+  onClose
+}: {
+  request: ConfirmRequest;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) onClose();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [busy, onClose]);
+
+  async function confirm() {
+    setBusy(true);
+    await request.onConfirm();
+    onClose();
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <div
+        className="modal card confirm-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        aria-describedby="confirm-message"
+      >
+        <div className="confirm-icon" aria-hidden="true">
+          !
+        </div>
+        <h2 id="confirm-title" className="modal-title">
+          {request.title}
+        </h2>
+        <p id="confirm-message" className="modal-text">
+          {request.message}
+        </p>
+        <div className="modal-actions confirm-actions">
+          <button
+            type="button"
+            className="ghost"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Abbrechen
+          </button>
+          <button
+            type="button"
+            className="danger-button"
+            onClick={confirm}
+            disabled={busy}
+            autoFocus
+          >
+            {busy ? "Wird gelöscht ..." : request.confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EditNameDialog({
+  request,
+  onClose
+}: {
+  request: EditNameRequest;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(request.value);
+  const [busy, setBusy] = useState(false);
+  const trimmedValue = value.trim();
+  const canSave = trimmedValue.length > 0 && trimmedValue !== request.value;
+
+  useEffect(() => {
+    setValue(request.value);
+    setBusy(false);
+  }, [request]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) onClose();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [busy, onClose]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!canSave) return;
+    setBusy(true);
+    await request.onSave(trimmedValue);
+    onClose();
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <form
+        className="modal card edit-dialog"
+        onSubmit={save}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-title"
+      >
+        <h2 id="edit-title" className="modal-title">
+          {request.title}
+        </h2>
+        <label className="modal-field">
+          {request.label}
+          <input
+            type="text"
+            value={value}
+            autoFocus
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </label>
+        <div className="modal-actions confirm-actions">
+          <button
+            type="button"
+            className="ghost"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Abbrechen
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={!canSave || busy}
+          >
+            {busy ? "Wird gespeichert ..." : "Speichern"}
           </button>
         </div>
       </form>
@@ -446,8 +649,12 @@ function SortableRow({
 }
 
 function StrengthAreasView({
+  onRequestConfirm,
+  onRequestEdit,
   onOpen
 }: {
+  onRequestConfirm: (request: ConfirmRequest) => void;
+  onRequestEdit: (request: EditNameRequest) => void;
   onOpen: (areaId: string, areaName: string) => void;
 }) {
   const [name, setName] = useState("");
@@ -476,23 +683,25 @@ function StrengthAreasView({
 
   async function remove(id?: string) {
     if (id == null) return;
-    if (
-      !window.confirm(
-        "Bereich inklusive aller Übungen und Einträge wirklich löschen?"
-      )
-    )
-      return;
-    const exercises = await db.strengthExercises
-      .where("areaId")
-      .equals(id)
-      .toArray();
-    for (const ex of exercises) {
-      if (ex.id != null) {
-        await db.strengthSets.where("exerciseId").equals(ex.id).delete();
+    const area = areas?.find((item) => item.id === id);
+    onRequestConfirm({
+      title: "Bereich löschen?",
+      message: `${area?.name ?? "Dieser Bereich"} inklusive aller Übungen und Einträge wirklich löschen?`,
+      confirmLabel: "Bereich löschen",
+      onConfirm: async () => {
+        const exercises = await db.strengthExercises
+          .where("areaId")
+          .equals(id)
+          .toArray();
+        for (const ex of exercises) {
+          if (ex.id != null) {
+            await db.strengthSets.where("exerciseId").equals(ex.id).delete();
+          }
+        }
+        await db.strengthExercises.where("areaId").equals(id).delete();
+        await db.strengthAreas.delete(id);
       }
-    }
-    await db.strengthExercises.where("areaId").equals(id).delete();
-    await db.strengthAreas.delete(id);
+    });
   }
 
   async function reorder(ordered: StrengthArea[]) {
@@ -521,22 +730,24 @@ function StrengthAreasView({
           type="button"
           className="form-toggle"
           aria-expanded={formOpen}
-          onClick={() => setFormOpen((open) => !open)}
+          aria-label="Neuen Bereich anlegen"
+          onClick={() => {
+            const open = !formOpen;
+            setFormOpen(open);
+          }}
         >
-          <span>Neuen Bereich anlegen</span>
+          <span>{formOpen ? "Neuer Bereich" : "Neuen Bereich anlegen"}</span>
           <span aria-hidden="true">{formOpen ? "−" : "+"}</span>
         </button>
         {formOpen && (
           <form className="form" onSubmit={add}>
-            <label>
-              Neuer Bereich
-              <input
-                type="text"
-                value={name}
-                placeholder="z. B. Nacken"
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
+            <input
+              type="text"
+              aria-label="Neuer Bereich"
+              value={name}
+              placeholder="z.B. Brust"
+              onChange={(e) => setName(e.target.value)}
+            />
             <button type="submit" className="primary">
               Bereich anlegen
             </button>
@@ -568,6 +779,25 @@ function StrengthAreasView({
             <button className="del" onClick={() => remove(a.id)}>
               ✕
             </button>
+            <button
+              type="button"
+              className="edit"
+              aria-label={`${a.name} bearbeiten`}
+              title="Bereich bearbeiten"
+              onClick={() =>
+                a.id != null &&
+                onRequestEdit({
+                  title: "Bereich bearbeiten",
+                  label: "Bereichsname",
+                  value: a.name,
+                  onSave: async (name) => {
+                    await db.strengthAreas.update(a.id!, { name });
+                  }
+                })
+              }
+            >
+              ✎
+            </button>
           </>
         )}
       />
@@ -577,9 +807,13 @@ function StrengthAreasView({
 
 function StrengthExercisesView({
   areaId,
+  onRequestConfirm,
+  onRequestEdit,
   onOpen
 }: {
   areaId: string;
+  onRequestConfirm: (request: ConfirmRequest) => void;
+  onRequestEdit: (request: EditNameRequest) => void;
   onOpen: (exerciseId: string, exerciseName: string) => void;
 }) {
   const [name, setName] = useState("");
@@ -613,10 +847,16 @@ function StrengthExercisesView({
 
   async function remove(id?: string) {
     if (id == null) return;
-    if (!window.confirm("Übung inklusive aller Einträge wirklich löschen?"))
-      return;
-    await db.strengthSets.where("exerciseId").equals(id).delete();
-    await db.strengthExercises.delete(id);
+    const exercise = exercises?.find((item) => item.id === id);
+    onRequestConfirm({
+      title: "Übung löschen?",
+      message: `${exercise?.name ?? "Diese Übung"} inklusive aller Einträge wirklich löschen?`,
+      confirmLabel: "Übung löschen",
+      onConfirm: async () => {
+        await db.strengthSets.where("exerciseId").equals(id).delete();
+        await db.strengthExercises.delete(id);
+      }
+    });
   }
 
   async function reorder(ordered: StrengthExercise[]) {
@@ -636,22 +876,24 @@ function StrengthExercisesView({
           type="button"
           className="form-toggle"
           aria-expanded={formOpen}
-          onClick={() => setFormOpen((open) => !open)}
+          aria-label="Neue Übung anlegen"
+          onClick={() => {
+            const open = !formOpen;
+            setFormOpen(open);
+          }}
         >
-          <span>Neue Übung anlegen</span>
+          <span>{formOpen ? "Neue Übung" : "Neue Übung anlegen"}</span>
           <span aria-hidden="true">{formOpen ? "−" : "+"}</span>
         </button>
         {formOpen && (
           <form className="form" onSubmit={add}>
-            <label>
-              Neue Übung
-              <input
-                type="text"
-                value={name}
-                placeholder="z. B. Latzug"
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
+            <input
+              type="text"
+              aria-label="Neue Übung"
+              value={name}
+              placeholder="z.B. Bankdrücken"
+              onChange={(e) => setName(e.target.value)}
+            />
             <button type="submit" className="primary">
               Übung anlegen
             </button>
@@ -678,6 +920,25 @@ function StrengthExercisesView({
             <button className="del" onClick={() => remove(ex.id)}>
               ✕
             </button>
+            <button
+              type="button"
+              className="edit"
+              aria-label={`${ex.name} bearbeiten`}
+              title="Übung bearbeiten"
+              onClick={() =>
+                ex.id != null &&
+                onRequestEdit({
+                  title: "Übung bearbeiten",
+                  label: "Übungsname",
+                  value: ex.name,
+                  onSave: async (name) => {
+                    await db.strengthExercises.update(ex.id!, { name });
+                  }
+                })
+              }
+            >
+              ✎
+            </button>
           </>
         )}
       />
@@ -690,6 +951,10 @@ function StrengthExerciseView({
 }: {
   exerciseId: string;
 }) {
+  const [formOpen, setFormOpen] = useState(true);
+  const [performanceType, setPerformanceType] = useState<"reps" | "time">(
+    "reps"
+  );
   const [reps, setReps] = useState("");
   const [weightType, setWeightType] = useState<"bodyweight" | "added">(
     "added"
@@ -728,6 +993,7 @@ function StrengthExerciseView({
   // Eingaben mit den Werten des letzten Trainings vorbelegen.
   useEffect(() => {
     if (lastSet) {
+      setPerformanceType(lastSet.performanceType ?? "reps");
       setReps(String(lastSet.reps));
       setIsPr(lastSet.isPr ?? false);
       if (lastSet.weightKg === "bodyweight") {
@@ -743,7 +1009,9 @@ function StrengthExerciseView({
   const grouped = useMemo(() => groupByDate(sorted), [sorted]);
 
   function edit(set: StrengthSet) {
+    setFormOpen(true);
     setEditingSet(set);
+    setPerformanceType(set.performanceType ?? "reps");
     setReps(String(set.reps));
     setDate(set.date);
     setIsPr(set.isPr ?? false);
@@ -765,15 +1033,28 @@ function StrengthExerciseView({
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (reps === "" || (weightType === "added" && weightKg === "")) return;
+    const performanceValue = reps.trim();
+    if (
+      performanceValue === "" ||
+      (performanceType === "reps" && !/^\d+(?:[.,]\d+)?$/.test(performanceValue)) ||
+      (weightType === "added" && weightKg === "")
+    )
+      return;
     const values = {
       exerciseId,
       date,
-      reps: Number(reps),
-      weightKg: weightType === "bodyweight" ? "bodyweight" : Number(weightKg),
+      reps:
+        performanceType === "reps"
+          ? Number(performanceValue.replace(",", "."))
+          : performanceValue,
+      performanceType,
+      weightKg:
+        weightType === "bodyweight"
+          ? "bodyweight"
+          : Number(weightKg.replace(",", ".")),
       isPr,
       notes: notes.trim() || undefined,
-      createdAt: Date.now()
+      createdAt: editingSet?.createdAt ?? Date.now()
     } satisfies Omit<StrengthSet, "id">;
     if (editingSet?.id != null) {
       await db.strengthSets.update(editingSet.id, values);
@@ -787,76 +1068,106 @@ function StrengthExerciseView({
 
   return (
     <div>
-      <form className="card form" onSubmit={add}>
-        {editingSet && <h3 className="form-title">Satz bearbeiten</h3>}
-        <div className="row">
-          <label>
-            Wdh.
-            <input
-              type="number"
-              inputMode="numeric"
-              value={reps}
-              onChange={(e) => setReps(e.target.value)}
-            />
-          </label>
-          <label>
-            Gewicht
-            <span className="select-wrap">
-              <select
-                value={weightType}
-                onChange={(e) =>
-                  setWeightType(e.target.value as "bodyweight" | "added")
-                }
-              >
-                <option value="bodyweight">Körpergewicht</option>
-                <option value="added">Zusatzgewicht</option>
-              </select>
-            </span>
-            {weightType === "added" && (
+      <section className="card collapsible-form">
+        <button
+          type="button"
+          className="form-toggle"
+          aria-expanded={formOpen}
+          aria-label={
+            editingSet ? "Satz bearbeiten" : "Wiederholungen eintragen"
+          }
+          onClick={() => setFormOpen((open) => !open)}
+        >
+          {!formOpen && <span>Wiederholungen eintragen</span>}
+          <span aria-hidden="true">{formOpen ? "−" : "+"}</span>
+        </button>
+        {formOpen && (
+          <form className="form" onSubmit={add}>
+            <div className="row">
+              <label>
+                Art
+                <span className="select-wrap">
+                  <select
+                    value={performanceType}
+                    onChange={(e) =>
+                      setPerformanceType(e.target.value as "reps" | "time")
+                    }
+                  >
+                    <option value="reps">Wiederholungen</option>
+                    <option value="time">Zeit</option>
+                  </select>
+                </span>
+                <input
+                  type={performanceType === "reps" ? "number" : "text"}
+                  inputMode={performanceType === "reps" ? "numeric" : "text"}
+                  aria-label={performanceType === "reps" ? "Anzahl" : "Zeit"}
+                  value={reps}
+                  placeholder={
+                    performanceType === "time" ? "z. B. 30 Sekunden" : undefined
+                  }
+                  onChange={(e) => setReps(e.target.value)}
+                />
+              </label>
+              <label>
+                Gewicht
+                <span className="select-wrap">
+                  <select
+                    value={weightType}
+                    onChange={(e) =>
+                      setWeightType(e.target.value as "bodyweight" | "added")
+                    }
+                  >
+                    <option value="bodyweight">Körpergewicht</option>
+                    <option value="added">Zusatzgewicht</option>
+                  </select>
+                </span>
+                {weightType === "added" && (
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    step="0.5"
+                    value={weightKg}
+                    placeholder="z. B. 20"
+                    onChange={(e) => setWeightKg(e.target.value)}
+                  />
+                )}
+              </label>
+            </div>
+            <label>
+              Datum
+              <DatePicker value={date} onChange={setDate} />
+            </label>
+            <label>
+              <span className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={isPr}
+                  onChange={(e) => setIsPr(e.target.checked)}
+                />
+                Als PR markieren
+              </span>
+            </label>
+            <label>
+              Zusatz
               <input
-                type="number"
-                inputMode="decimal"
-                step="0.5"
-                value={weightKg}
-                placeholder="z. B. 20"
-                onChange={(e) => setWeightKg(e.target.value)}
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
               />
-            )}
-          </label>
-        </div>
-        <label>
-          Datum
-          <DatePicker value={date} onChange={setDate} />
-        </label>
-        <label>
-          <span className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={isPr}
-              onChange={(e) => setIsPr(e.target.checked)}
-            />
-            Als PR markieren
-          </span>
-        </label>
-        <label>
-          Zusatz
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </label>
-        <div className="form-actions">
-          <button type="submit" className="primary">
-            {editingSet ? "Änderungen speichern" : "Satz speichern"}
-          </button>
-          {editingSet && (
-            <button type="button" className="ghost" onClick={cancelEdit}>
-              Abbrechen
-            </button>
-          )}
-        </div>
-      </form>
+            </label>
+            <div className="form-actions">
+              <button type="submit" className="primary">
+                {editingSet ? "Änderungen speichern" : "Satz speichern"}
+              </button>
+              {editingSet && (
+                <button type="button" className="ghost" onClick={cancelEdit}>
+                  Abbrechen
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+      </section>
 
       {sorted.some((set) => set.isPr) && (
         <section className="card pr-summary">
@@ -867,7 +1178,7 @@ function StrengthExerciseView({
             return (
               <>
                 <strong>
-                  {pr.reps} × {pr.weightKg === "bodyweight" ? "Körpergewicht" : `${pr.weightKg} kg`}
+                  {formatStrengthPerformance(pr)}
                 </strong>
                 <span>{formatDate(pr.date)}</span>
                 {pr.notes && <span>{pr.notes}</span>}
@@ -886,7 +1197,7 @@ function StrengthExerciseView({
                 <li key={s.id}>
                   <div className="entry-row">
                     <span className="entry-main">
-                      {s.reps} × {s.weightKg === "bodyweight" ? "Körpergewicht" : `${s.weightKg} kg`}
+                      {formatStrengthPerformance(s)}
                       {s.isPr && <span className="pr-badge">PR</span>}
                     </span>
                     <button className="del" onClick={() => removeSet(s)}>
@@ -968,10 +1279,10 @@ function HangboardView() {
       grip: grip.trim() || "—",
       edgeMm: Number(edgeMm),
       hangSec: Number(hangSec),
-      addedWeightKg: Number(addedWeightKg),
+      addedWeightKg: Number(addedWeightKg.replace(",", ".")),
       reps: Number(reps) || 1,
       notes: notes.trim() || undefined,
-      createdAt: Date.now()
+      createdAt: editingSet?.createdAt ?? Date.now()
     } satisfies Omit<HangboardSet, "id">;
     if (editingSet?.id != null) {
       await db.hangboardSets.update(editingSet.id, values);
@@ -1079,7 +1390,7 @@ function HangboardView() {
                     <span className="entry-main">
                       <strong>{h.grip}</strong> — {h.edgeMm} mm, {h.hangSec} s
                       {h.addedWeightKg !== 0 &&
-                        ` @ ${h.addedWeightKg > 0 ? "+" : ""}${h.addedWeightKg} kg`}
+                        ` @ ${h.addedWeightKg > 0 ? "+" : ""}${formatNumber(h.addedWeightKg)} kg`}
                       {h.reps > 1 && ` × ${h.reps}`}
                     </span>
                     <button className="del" onClick={() => removeSet(h)}>
