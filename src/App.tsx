@@ -65,6 +65,8 @@ type EditNameRequest = {
   value: string;
   placeholder?: string;
   saveLabel?: string;
+  /** Namen, die es schon gibt (Groß-/Kleinschreibung egal): dann nicht speichern. */
+  existingNames?: string[];
   onSave: (name: string) => void | Promise<void>;
 };
 
@@ -662,7 +664,12 @@ function EditNameDialog({
   const [value, setValue] = useState(request.value);
   const [busy, setBusy] = useState(false);
   const trimmedValue = value.trim();
-  const canSave = trimmedValue.length > 0 && trimmedValue !== request.value;
+  const normalize = (n: string) => n.trim().replace(/\s+/g, " ").toLocaleLowerCase("de-DE");
+  const duplicate =
+    trimmedValue.length > 0 &&
+    normalize(trimmedValue) !== normalize(request.value) &&
+    (request.existingNames ?? []).some((n) => normalize(n) === normalize(trimmedValue));
+  const canSave = trimmedValue.length > 0 && trimmedValue !== request.value && !duplicate;
 
   useEffect(() => {
     setValue(request.value);
@@ -708,6 +715,9 @@ function EditNameDialog({
             onChange={(event) => setValue(event.target.value)}
           />
         </label>
+        {duplicate && (
+          <p className="modal-alert warning">„{trimmedValue}“ gibt es hier schon.</p>
+        )}
         <div className="modal-actions confirm-actions">
           <button
             type="button"
@@ -970,6 +980,7 @@ function StrengthAreasView({
     onRequestEdit({
       title: "Neuer Bereich",
       label: "Name",
+      existingNames: (areas ?? []).map((x) => x.name),
       value: "",
       placeholder: "z. B. Brust",
       saveLabel: "Anlegen",
@@ -1056,6 +1067,7 @@ function StrengthAreasView({
                 onRequestEdit({
                   title: "Bereich umbenennen",
                   label: "Bereichsname",
+                  existingNames: (areas ?? []).map((x) => x.name),
                   value: a.name,
                   onSave: async (name) => {
                     await db.strengthAreas.update(a.id!, { name });
@@ -1117,6 +1129,7 @@ function StrengthExercisesView({
     onRequestEdit({
       title: "Neue Übung",
       label: "Name",
+      existingNames: (exercises ?? []).map((x) => x.name),
       value: "",
       placeholder: (() => {
         const ex = exampleExercise(areaName);
@@ -1185,6 +1198,7 @@ function StrengthExercisesView({
                 onRequestEdit({
                   title: "Übung umbenennen",
                   label: "Übungsname",
+                  existingNames: (exercises ?? []).map((x) => x.name),
                   value: ex.name,
                   onSave: async (name) => {
                     await db.strengthExercises.update(ex.id!, { name });
