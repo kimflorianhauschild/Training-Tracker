@@ -63,8 +63,12 @@ type EditNameRequest = {
   onSave: (name: string) => void | Promise<void>;
 };
 
+/** Heutiges Datum als YYYY-MM-DD in der Ortszeit des Geräts (nicht UTC). */
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 function formatDate(iso: string): string {
@@ -1170,6 +1174,8 @@ function StrengthExerciseView({
   );
   const [weightKg, setWeightKg] = useState("");
   const [date, setDate] = useState(today());
+  // Hat Kim das Datum bewusst geändert? Sonst folgt es immer dem heutigen Tag.
+  const dateChosenRef = useRef(false);
   const [isPr, setIsPr] = useState(false);
   const [notes, setNotes] = useState("");
   const [editingSet, setEditingSet] = useState<StrengthSet | null>(null);
@@ -1204,7 +1210,7 @@ function StrengthExerciseView({
     if (lastSet) {
       setPerformanceType(lastSet.performanceType ?? "reps");
       setReps(String(lastSet.reps));
-      setIsPr(lastSet.isPr ?? false);
+      // Die PR-Markierung wird bewusst nicht übernommen: Jeder Satz startet ohne PR.
       if (lastSet.weightKg === "bodyweight") {
         setWeightType("bodyweight");
         setWeightKg("");
@@ -1214,6 +1220,28 @@ function StrengthExerciseView({
       }
     }
   }, [lastSet?.id]);
+
+  // Datum auf heute halten, z. B. wenn die App über Nacht offen war.
+  useEffect(() => {
+    function refreshDate() {
+      if (document.visibilityState !== "visible") return;
+      if (editingSet || dateChosenRef.current) return;
+      const t = today();
+      setDate((current) => (current === t ? current : t));
+    }
+    refreshDate();
+    document.addEventListener("visibilitychange", refreshDate);
+    window.addEventListener("focus", refreshDate);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshDate);
+      window.removeEventListener("focus", refreshDate);
+    };
+  }, [editingSet]);
+
+  function resetDate() {
+    dateChosenRef.current = false;
+    setDate(today());
+  }
 
   const grouped = useMemo(() => groupByDate(sorted), [sorted]);
 
@@ -1236,6 +1264,7 @@ function StrengthExerciseView({
 
   function cancelEdit() {
     setEditingSet(null);
+    resetDate();
     setIsPr(false);
     setNotes("");
   }
@@ -1268,6 +1297,7 @@ function StrengthExerciseView({
     if (editingSet?.id != null) {
       await db.strengthSets.update(editingSet.id, values);
       setEditingSet(null);
+      resetDate();
     } else {
       await db.strengthSets.add(values);
     }
@@ -1344,7 +1374,14 @@ function StrengthExerciseView({
             </div>
             <label>
               Datum
-              <DatePicker value={date} onChange={setDate} />
+              <DatePicker
+                value={date}
+                onChange={(next) => {
+                  // Nur ein anderer Tag als heute gilt als bewusste Wahl.
+                  dateChosenRef.current = !editingSet && next !== today();
+                  setDate(next);
+                }}
+              />
             </label>
             <label>
               <span className="checkbox-label">
