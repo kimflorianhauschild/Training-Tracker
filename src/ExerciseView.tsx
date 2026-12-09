@@ -473,15 +473,23 @@ export default function StrengthExerciseView({
           </div>
         )}
         {lastDay && (
-          <p className="today-meta">
-            Letztes Mal ({formatShortDate(lastDay[0])}):{" "}
-            <span>
-              {[...lastDay[1]]
-                .reverse()
-                .map((s) => formatSetShort(s))
-                .join(" · ")}
-            </span>
-          </p>
+          <div className="last-time">
+            <h3>
+              Letztes Mal <span>{formatShortDate(lastDay[0])}</span>
+            </h3>
+            <ol>
+              {[...lastDay[1]].reverse().map((s, i) => (
+                <li key={s.id}>
+                  <span className="last-num">{i + 1}</span>
+                  <span className="last-set">
+                    {formatSetShort(s)}
+                    {s.isPr && <span className="pr-badge">PR</span>}
+                  </span>
+                  {s.notes && <span className="last-note">{s.notes}</span>}
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
       </section>
 
