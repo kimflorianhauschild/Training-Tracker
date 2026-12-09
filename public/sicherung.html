@@ -6,15 +6,97 @@
 <style>
 body { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; }
 a { display: block; padding: .6rem 0; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .2rem 1rem; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.bad { color: #b91c1c; font-weight: 600; }
 </style>
 <h1>Trainingsdaten sichern</h1>
 <p>Speichere für jeden angezeigten Datenbestand eine Datei.</p>
 <p id="status" role="status">Lokale Trainingsdaten werden gelesen …</p>
 <div id="files"></div>
+<h2>Sync-Status</h2>
+<p>Nur zur Fehlersuche. Diese Angaben werden nur gelesen, nichts wird verändert.</p>
+<div id="sync"></div>
 <script type="module">
 const tables = ["strengthAreas", "strengthExercises", "strengthSets", "hangboardSets"];
 const files = document.querySelector("#files");
 const status = document.querySelector("#status");
+const sync = document.querySelector("#sync");
+
+function fmt(value) {
+  if (value == null || value === "") return "–";
+  if (value instanceof Date) return value.toLocaleString("de-DE");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function getAll(tx, table) {
+  return new Promise((resolve) => {
+    const request = tx.objectStore(table).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve([]);
+  });
+}
+
+function getKeyed(tx, table) {
+  return new Promise((resolve) => {
+    const result = {};
+    const request = tx.objectStore(table).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return resolve(result);
+      result[cursor.key] = cursor.value;
+      cursor.continue();
+    };
+    request.onerror = () => resolve(result);
+  });
+}
+
+// Liest die internen Dexie-Cloud-Tabellen. Zugangsdaten (Tokens) werden nicht angezeigt.
+async function showSyncStatus(db) {
+  const names = [...db.objectStoreNames];
+  const mutationTables = names.filter(n => n.startsWith("$") && n.endsWith("_mutations"));
+  const wanted = ["$logins", "$syncState", ...mutationTables].filter(n => names.includes(n));
+  if (!wanted.length) return;
+  const tx = db.transaction(wanted, "readonly");
+  const logins = names.includes("$logins") ? await getAll(tx, "$logins") : [];
+  const state = names.includes("$syncState") ? await getKeyed(tx, "$syncState") : {};
+  const pending = {};
+  for (const t of mutationTables) pending[t.slice(1, -10)] = (await getAll(tx, t)).length;
+
+  const rows = [["Datenbank", db.name]];
+  for (const l of logins) {
+    if (!l.isLoggedIn && logins.length > 1) continue;
+    rows.push(["Konto", l.email || l.userId]);
+    rows.push(["Angemeldet", l.isLoggedIn ? "ja" : "nein"]);
+    rows.push(["Letzte Anmeldung", fmt(l.lastLogin)]);
+    rows.push(["Zugang gültig bis", fmt(l.accessTokenExpiration)]);
+    rows.push(["Verlängerung möglich bis", fmt(l.refreshTokenExpiration)]);
+    if (l.license) {
+      rows.push(["Lizenz", fmt(l.license.type) + " / " + fmt(l.license.status)]);
+      if (l.license.evalDaysLeft != null) rows.push(["Testtage übrig", fmt(l.license.evalDaysLeft)]);
+      if (l.license.validUntil) rows.push(["Lizenz gültig bis", fmt(l.license.validUntil)]);
+    }
+  }
+  const s = state.syncState || {};
+  rows.push(["Letzter Sync-Versuch", fmt(s.timestamp)]);
+  rows.push(["Sync-Fehler", s.error ? s.error : "keiner gespeichert", !!s.error]);
+  rows.push(["Server-Revision", fmt(s.serverRevision)]);
+  const total = Object.values(pending).reduce((a, b) => a + b, 0);
+  rows.push(["Nicht hochgeladene Änderungen", total + " " + JSON.stringify(pending), total > 0]);
+
+  const dl = document.createElement("dl");
+  for (const [k, v, bad] of rows) {
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = v;
+    if (bad) dd.className = "bad";
+    dl.append(dt, dd);
+  }
+  sync.append(dl);
+}
 
 async function readTrainingData(name) {
   const db = await new Promise((resolve, reject) => {
@@ -24,6 +106,11 @@ async function readTrainingData(name) {
     request.onsuccess = () => resolve(request.result);
   });
   try {
+    try {
+      await showSyncStatus(db);
+    } catch (error) {
+      sync.append("Sync-Status nicht lesbar: " + error.message);
+    }
     const stores = tables.filter(table => db.objectStoreNames.contains(table));
     if (!stores.length) return;
     const rows = await new Promise((resolve, reject) => {
