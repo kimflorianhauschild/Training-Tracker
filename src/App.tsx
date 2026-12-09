@@ -20,7 +20,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import StrengthExerciseView from "./ExerciseView";
 import RestTimer, { restTimerEnabled, setRestTimerEnabled } from "./RestTimer";
-import { formatRelativeDay, formatSetShort } from "./format";
+import { exampleExercise, formatRelativeDay, formatSetShort } from "./format";
 import { useKeepAwake, wakeLockSupported } from "./wakeLock";
 import { useBackHandler } from "./back";
 import {
@@ -251,6 +251,7 @@ export default function App() {
         {screen.name === "exercises" && (
           <StrengthExercisesView
             areaId={screen.areaId}
+            areaName={screen.areaName}
             editMode={editMode}
             onRequestConfirm={(request) => setConfirmRequest(request)}
             onRequestEdit={(request) => setEditNameRequest(request)}
@@ -1089,12 +1090,14 @@ function StrengthAreasView({
 
 function StrengthExercisesView({
   areaId,
+  areaName,
   editMode,
   onRequestConfirm,
   onRequestEdit,
   onOpen
 }: {
   areaId: string;
+  areaName: string;
   editMode: boolean;
   onRequestConfirm: (request: ConfirmRequest) => void;
   onRequestEdit: (request: EditNameRequest) => void;
@@ -1115,7 +1118,10 @@ function StrengthExercisesView({
       title: "Neue Übung",
       label: "Name",
       value: "",
-      placeholder: "z. B. Bankdrücken",
+      placeholder: (() => {
+        const ex = exampleExercise(areaName);
+        return ex === "Name der Übung" ? ex : `z. B. ${ex}`;
+      })(),
       saveLabel: "Anlegen",
       onSave: async (n) => {
         const maxOrder = (exercises ?? []).reduce(
