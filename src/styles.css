@@ -1615,3 +1615,92 @@ button.primary:active {
 body:has(.rest-timer) .undo-toast {
   bottom: calc(160px + env(safe-area-inset-bottom));
 }
+
+/* ---------- Aktueller PR, gut sichtbar ---------- */
+
+.pr-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(251, 191, 36, 0.06));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pr-hero-icon {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fbbf24;
+  color: #422006;
+}
+
+.pr-hero-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pr-hero-label {
+  color: #fcd34d;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pr-hero-value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-hero-date {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 35%;
+  color: #fde68a;
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+.pr-hero-date span {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.pr-badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #fbbf24;
+  color: #422006;
+}
+
+.chip .pr-badge {
+  color: #422006;
+}
+
+.day li.is-pr {
+  background: rgba(251, 191, 36, 0.14);
+  box-shadow: inset 3px 0 0 #fbbf24;
+}
