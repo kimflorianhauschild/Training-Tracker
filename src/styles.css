@@ -243,37 +243,6 @@ button.primary:disabled {
   margin-bottom: 4px;
 }
 
-.home {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-top: 8px;
-}
-
-.tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  background: var(--card);
-  border: 1px solid var(--card-2);
-  border-radius: 16px;
-  padding: 32px 16px;
-  color: var(--text);
-  font-size: 1.1rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.tile:active {
-  transform: scale(0.99);
-}
-
-.tile-icon {
-  font-size: 2.4rem;
-}
-
 .section-title {
   font-size: 1.15rem;
   margin: 8px 0 12px;
@@ -775,6 +744,211 @@ button.primary:active {
   border-color: var(--danger);
 }
 
-.account-actions {
-  flex-wrap: wrap;
+/* Konto-Dialog */
+.account-dialog {
+  position: relative;
+  max-width: 400px;
+  padding: 24px 20px 20px;
+  gap: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  animation: account-in 160ms ease-out;
+}
+
+@keyframes account-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.account-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.account-close:hover,
+.account-close:focus-visible {
+  background: var(--card-2);
+  color: var(--text);
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 36px;
+}
+
+.account-avatar {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #0b1220;
+  background: linear-gradient(135deg, #7dd3fc, var(--accent-strong));
+  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.35);
+}
+
+.account-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.account-name {
+  margin: 0;
+  font-size: 1.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-sub {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.account-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--card-2);
+}
+
+.status-dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--status, var(--muted));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--status, #94a3b8) 22%, transparent);
+}
+
+.tone-ok { --status: #4ade80; }
+.tone-busy { --status: var(--accent); }
+.tone-warn { --status: #fbbf24; }
+.tone-error { --status: var(--danger); }
+
+.tone-busy .status-dot {
+  animation: status-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes status-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
+
+.status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+.status-text span {
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.account-menu {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--card-2);
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-row + .account-row {
+  border-top: 1px solid var(--card-2);
+}
+
+.account-row:hover,
+.account-row:focus-visible {
+  background: var(--card-2);
+  outline: none;
+}
+
+.account-row:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.row-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+  font-size: 1.05rem;
+}
+
+.account-row.danger {
+  color: var(--danger);
+}
+
+.account-row.danger .row-icon {
+  background: rgba(248, 113, 113, 0.14);
+  color: var(--danger);
+}
+
+.account-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
+.account-confirm p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.account-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.account-confirm-actions button {
+  flex: 1;
 }
