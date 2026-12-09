@@ -33,15 +33,12 @@ import {
 import {
   db,
   DEFAULT_STRENGTH_AREAS,
-  type HangboardSet,
   type StrengthArea,
   type StrengthExercise,
   type StrengthSet
 } from "./db";
 
 type Screen =
-  | { name: "home" }
-  | { name: "hangboard" }
   | { name: "areas" }
   | { name: "exercises"; areaId: string; areaName: string }
   | {
@@ -162,8 +159,6 @@ function isScreen(value: unknown): value is Screen {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;
   switch (v.name) {
-    case "home":
-    case "hangboard":
     case "areas":
       return true;
     case "exercises":
@@ -184,18 +179,21 @@ function loadScreens(): Screen[] {
   try {
     const raw = localStorage.getItem(SCREENS_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    if (
-      Array.isArray(parsed) &&
-      parsed.length > 0 &&
-      parsed.every(isScreen) &&
-      parsed[0].name === "home"
-    ) {
-      return parsed;
+    if (Array.isArray(parsed)) {
+      // Ältere Versionen hatten eine Startseite und einen Hangboard-Bereich.
+      // Diese Einträge überspringen, damit die App direkt im Kraftsport startet.
+      const kept = parsed.filter(
+        (s) =>
+          !(s && typeof s === "object" && (s.name === "home" || s.name === "hangboard"))
+      );
+      if (kept.length > 0 && kept.every(isScreen) && kept[0].name === "areas") {
+        return kept;
+      }
     }
   } catch {
-    // ungültiger Eintrag: auf der Startseite beginnen
+    // ungültiger Eintrag: im Kraftsport beginnen
   }
-  return [{ name: "home" }];
+  return [{ name: "areas" }];
 }
 
 function saveScreens(screens: Screen[]) {
@@ -242,24 +240,12 @@ export default function App() {
     );
   }
 
-  const subtitle =
-    screen.name === "hangboard"
-      ? "Hangboard"
-      : screen.name === "areas"
-        ? ""
-        : screen.name === "exercises"
-          ? ""
-          : screen.name === "exercise"
-            ? ""
-            : "";
   const baseTitle =
-    screen.name === "areas"
-      ? "Kraftsport"
-      : screen.name === "exercises"
-        ? screen.areaName
-        : screen.name === "exercise"
-          ? screen.exerciseName
-          : "Training Tracker";
+    screen.name === "exercises"
+      ? screen.areaName
+      : screen.name === "exercise"
+        ? screen.exerciseName
+        : "Kraftsport";
   const title = baseTitle;
 
   if (!sync.player) {
@@ -285,12 +271,9 @@ export default function App() {
           <h1>{title}</h1>
           <AccountButton onOpen={() => setAccountOpen(true)} />
         </div>
-        {subtitle && <p className="subtitle">{subtitle}</p>}
       </header>
 
       <main className="content">
-        {screen.name === "home" && <HomeView onSelect={navigate} />}
-        {screen.name === "hangboard" && <HangboardView />}
         {screen.name === "areas" && (
           <StrengthAreasView
             onRequestConfirm={(request) => setConfirmRequest(request)}
@@ -453,12 +436,38 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  let tone: "ok" | "busy" | "warn" | "error";
   let state: string;
-  if (status.syncing) state = "Wird abgeglichen ...";
-  else if (status.offline) state = "Offline. Einträge werden lokal gespeichert.";
-  else if (status.error) state = `Fehler beim Abgleich: ${status.error}`;
-  else if (status.lastSync) state = `Abgeglichen um ${formatTime(status.lastSync)}`;
-  else state = "Noch nicht abgeglichen";
+  if (status.syncing) {
+    tone = "busy";
+    state = "Wird abgeglichen ...";
+  } else if (status.error) {
+    tone = "error";
+    state = "Fehler beim Abgleich";
+  } else if (status.offline) {
+    tone = "warn";
+    state = "Offline";
+  } else if (pending > 0) {
+    tone = "warn";
+    state = "Wartet auf Upload";
+  } else if (status.lastSync) {
+    tone = "ok";
+    state = "Alles abgeglichen";
+  } else {
+    tone = "warn";
+    state = "Noch nicht abgeglichen";
+  }
+  const detail = status.error
+    ? status.error
+    : pending > 0
+      ? `${pending} Änderung${pending === 1 ? "" : "en"} ${status.offline ? "lokal gespeichert, werden später hochgeladen" : "noch nicht hochgeladen"}`
+      : status.lastSync
+        ? `Zuletzt um ${formatTime(status.lastSync)} Uhr`
+        : status.offline
+          ? "Einträge werden lokal gespeichert."
+          : "";
+  const name = status.player?.name ?? "";
+  const initial = name.trim().charAt(0).toUpperCase() || "?";
 
   async function onImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -484,26 +493,47 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="modal-backdrop" role="presentation">
-      <div className="modal card" role="dialog" aria-modal="true">
-        <h2 className="modal-title">Konto</h2>
-        <p className="modal-text">Angemeldet als {status.player?.name}</p>
-        <p className="modal-text">{state}</p>
-        <p className="modal-text">
-          {pending > 0
-            ? `${pending} Änderung${pending === 1 ? "" : "en"} noch nicht hochgeladen`
-            : "Alle Änderungen sind hochgeladen."}
-        </p>
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="modal card account-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="account-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="account-close"
+          aria-label="Schließen"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+
+        <div className="account-head">
+          <div className="account-avatar" aria-hidden="true">
+            {initial}
+          </div>
+          <div className="account-who">
+            <h2 id="account-title" className="account-name">
+              {name}
+            </h2>
+            <span className="account-sub">Angemeldet</span>
+          </div>
+        </div>
+
+        <div className={"account-status tone-" + tone}>
+          <span className="status-dot" aria-hidden="true" />
+          <div className="status-text">
+            <strong>{state}</strong>
+            {detail && <span>{detail}</span>}
+          </div>
+        </div>
+
         {message && (
           <p className={"modal-alert " + message.type}>{message.text}</p>
         )}
-        {confirmLogout && (
-          <p className="modal-alert warning">
-            {pending > 0
-              ? `Achtung: ${pending} Änderungen sind noch nicht hochgeladen und gehen beim Abmelden verloren. Wirklich abmelden?`
-              : "Beim Abmelden werden die Daten auf diesem Gerät entfernt. Auf dem Server bleiben sie erhalten. Wirklich abmelden?"}
-          </p>
-        )}
+
         <input
           ref={fileRef}
           type="file"
@@ -511,34 +541,62 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
           hidden
           onChange={onImport}
         />
-        <div className="modal-actions account-actions">
-          <button type="button" className="ghost" onClick={() => void syncNow()}>
-            Jetzt abgleichen
+
+        <div className="account-menu">
+          <button
+            type="button"
+            className="account-row"
+            onClick={() => void syncNow()}
+            disabled={status.syncing}
+          >
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+            </span>
+            <span className="row-label">Jetzt abgleichen</span>
           </button>
           <button
             type="button"
-            className="ghost"
+            className="account-row"
             onClick={() => fileRef.current?.click()}
           >
-            Sicherung importieren
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3" /><path d="m7 8 5-5 5 5" /><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
+            </span>
+            <span className="row-label">Sicherung importieren</span>
           </button>
-          {confirmLogout ? (
-            <button type="button" className="danger-button" onClick={doLogout}>
-              Ja, abmelden
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="ghost"
-              onClick={() => setConfirmLogout(true)}
-            >
-              Abmelden
-            </button>
-          )}
-          <button type="button" className="primary" onClick={onClose}>
-            Schließen
+          <button
+            type="button"
+            className="account-row danger"
+            onClick={() => setConfirmLogout(true)}
+          >
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>
+            </span>
+            <span className="row-label">Abmelden</span>
           </button>
         </div>
+
+        {confirmLogout && (
+          <div className="account-confirm">
+            <p>
+              {pending > 0
+                ? `Achtung: ${pending} Änderung${pending === 1 ? "" : "en"} sind noch nicht hochgeladen und gehen beim Abmelden verloren.`
+                : "Die Daten werden von diesem Gerät entfernt. Auf dem Server bleiben sie erhalten."}
+            </p>
+            <div className="account-confirm-actions">
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setConfirmLogout(false)}
+              >
+                Abbrechen
+              </button>
+              <button type="button" className="danger-button" onClick={doLogout}>
+                Abmelden
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -708,21 +766,6 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
     >
       <span className="account-label">{label}</span>
     </button>
-  );
-}
-
-function HomeView({ onSelect }: { onSelect: (s: Screen) => void }) {
-  return (
-    <div className="home">
-      <button className="tile" onClick={() => onSelect({ name: "areas" })}>
-        <span className="tile-icon">🏋️</span>
-        <span className="tile-label">Kraftsport</span>
-      </button>
-      <button className="tile" onClick={() => onSelect({ name: "hangboard" })}>
-        <span className="tile-icon">🧗</span>
-        <span className="tile-label">Hangboard</span>
-      </button>
-    </div>
   );
 }
 
@@ -1380,199 +1423,6 @@ function StrengthExerciseView({
                     </button>
                   </div>
                   {s.notes && <span className="entry-note">{s.notes}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </History>
-      {deletedItem && <UndoToast onUndo={undo} />}
-    </div>
-  );
-}
-
-function HangboardView() {
-  const [grip, setGrip] = useState("Half Crimp");
-  const [edgeMm, setEdgeMm] = useState("20");
-  const [hangSec, setHangSec] = useState("10");
-  const [addedWeightKg, setAddedWeightKg] = useState("0");
-  const [reps, setReps] = useState("1");
-  const [date, setDate] = useState(today());
-  const [notes, setNotes] = useState("");
-  const [editingSet, setEditingSet] = useState<HangboardSet | null>(null);
-
-  const sets = useLiveQuery(
-    () => db.hangboardSets.orderBy("createdAt").reverse().toArray(),
-    []
-  );
-
-  const {
-    deletedItem,
-    remove: removeSet,
-    undo
-  } = useUndoDelete<HangboardSet>(
-    async (set) => {
-      if (set.id != null) await db.hangboardSets.delete(set.id);
-    },
-    async (set) => {
-      await db.hangboardSets.add(set);
-    }
-  );
-
-  const grouped = useMemo(() => groupByDate(sets ?? []), [sets]);
-
-  function edit(set: HangboardSet) {
-    setEditingSet(set);
-    setGrip(set.grip);
-    setEdgeMm(String(set.edgeMm));
-    setHangSec(String(set.hangSec));
-    setAddedWeightKg(String(set.addedWeightKg));
-    setReps(String(set.reps));
-    setDate(set.date);
-    setNotes(set.notes ?? "");
-  }
-
-  function cancelEdit() {
-    setEditingSet(null);
-    setNotes("");
-  }
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    if (edgeMm === "" || hangSec === "") return;
-    const values = {
-      date,
-      grip: grip.trim() || "—",
-      edgeMm: Number(edgeMm),
-      hangSec: Number(hangSec),
-      addedWeightKg: Number(addedWeightKg.replace(",", ".")),
-      reps: Number(reps) || 1,
-      notes: notes.trim() || undefined,
-      createdAt: editingSet?.createdAt ?? Date.now()
-    } satisfies Omit<HangboardSet, "id">;
-    if (editingSet?.id != null) {
-      await db.hangboardSets.update(editingSet.id, values);
-      setEditingSet(null);
-    } else {
-      await db.hangboardSets.add(values);
-    }
-    setNotes("");
-  }
-
-  return (
-    <div>
-      <form className="card form" onSubmit={add}>
-        {editingSet && <h3 className="form-title">Eintrag bearbeiten</h3>}
-        <label>
-          Griff
-          <input
-            type="text"
-            value={grip}
-            onChange={(e) => setGrip(e.target.value)}
-            list="grips"
-          />
-          <datalist id="grips">
-            <option value="Half Crimp" />
-            <option value="Open Hand" />
-            <option value="Full Crimp" />
-            <option value="Slopers" />
-            <option value="Pinch" />
-            <option value="Zangengriff" />
-          </datalist>
-        </label>
-        <div className="row">
-          <label>
-            Kante (mm)
-            <input
-              type="number"
-              inputMode="numeric"
-              value={edgeMm}
-              onChange={(e) => setEdgeMm(e.target.value)}
-            />
-          </label>
-          <label>
-            Haltezeit (s)
-            <input
-              type="number"
-              inputMode="numeric"
-              value={hangSec}
-              onChange={(e) => setHangSec(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="row">
-          <label>
-            Zusatzgew. (kg)
-            <input
-              type="number"
-              inputMode="decimal"
-              step="0.5"
-              value={addedWeightKg}
-              onChange={(e) => setAddedWeightKg(e.target.value)}
-            />
-          </label>
-          <label>
-            Wdh.
-            <input
-              type="number"
-              inputMode="numeric"
-              value={reps}
-              onChange={(e) => setReps(e.target.value)}
-            />
-          </label>
-        </div>
-        <label>
-          Datum
-          <DatePicker value={date} onChange={setDate} />
-        </label>
-        <label>
-          Zusatz
-          <input
-            type="text"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-          />
-        </label>
-        <div className="form-actions">
-          <button type="submit" className="primary">
-            {editingSet ? "Änderungen speichern" : "Hang speichern"}
-          </button>
-          {editingSet && (
-            <button type="button" className="ghost" onClick={cancelEdit}>
-              Abbrechen
-            </button>
-          )}
-        </div>
-      </form>
-
-      <History empty="Noch keine Hangboard-Einträge.">
-        {grouped.map(([d, items]) => (
-          <section key={d} className="card day">
-            <h3>{formatDate(d)}</h3>
-            <ul>
-              {(items as HangboardSet[]).map((h) => (
-                <li key={h.id}>
-                  <div className="entry-row">
-                    <span className="entry-main">
-                      <strong>{h.grip}</strong> — {h.edgeMm} mm, {h.hangSec} s
-                      {h.addedWeightKg !== 0 &&
-                        ` @ ${h.addedWeightKg > 0 ? "+" : ""}${formatNumber(h.addedWeightKg)} kg`}
-                      {h.reps > 1 && ` × ${h.reps}`}
-                    </span>
-                    <button className="del" onClick={() => removeSet(h)}>
-                      ✕
-                    </button>
-                    <button
-                      type="button"
-                      className="edit"
-                      aria-label="Eintrag bearbeiten"
-                      title="Eintrag bearbeiten"
-                      onClick={() => edit(h)}
-                    >
-                      ✎
-                    </button>
-                  </div>
-                  {h.notes && <span className="entry-note">{h.notes}</span>}
                 </li>
               ))}
             </ul>

@@ -22,10 +22,15 @@ database_id = "19563499-8ffd-4a9f-9fbd-bbab836cab42"
 migrations_dir = "migrations"
 
 # Vorschau-Versionen (Branch `dev` und Pull Requests, `wrangler preview`) dürfen NIE
-# die Live-Datenbank benutzen. Sie bekommen eine eigene Dev-Datenbank
-# "training-tracker-dev", die der Workflow "Dev-Datenbank einrichten / auffüllen"
-# anlegt und mit einer Kopie der Live-Daten füllt. Bis ihre ID hier eingetragen ist,
-# haben Vorschauen absichtlich gar keine Datenbank.
-# Zusätzlich sperrt worker/index.ts die API auf jeder *.workers.dev-Adresse außer der
-# Live-Adresse, solange DB_KIND nicht "dev" ist.
-[previews]
+# die Live-Datenbank benutzen. Sie nutzen die eigene Dev-Datenbank "training-tracker-dev",
+# die der Workflow "Dev-Datenbank einrichten / auffüllen" angelegt und mit einer Kopie
+# der Live-Daten gefüllt hat. worker/index.ts sperrt die API auf jeder *.workers.dev-Adresse
+# außer der Live-Adresse, solange DB_KIND nicht "dev" ist.
+[previews.vars]
+DB_KIND = "dev"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "training-tracker-dev"
+database_id = "5e24e2bf-cd0f-4f21-9048-bc758233f33e"
+migrations_dir = "migrations"
