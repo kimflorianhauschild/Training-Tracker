@@ -28,14 +28,14 @@ export function formatShortDate(iso: string): string {
   });
 }
 
-/** „heute“, „gestern“, „vor 3 Tagen“ oder kurzes Datum. */
+/** „Heute“, „Gestern“, „Vor 3 Tagen“ oder kurzes Datum (großgeschrieben, steht vorne). */
 export function formatRelativeDay(iso: string): string {
   const t = new Date(today() + "T00:00:00").getTime();
   const d = new Date(iso + "T00:00:00").getTime();
   const days = Math.round((t - d) / 86_400_000);
-  if (days === 0) return "heute";
-  if (days === 1) return "gestern";
-  if (days > 1 && days < 7) return `vor ${days} Tagen`;
+  if (days === 0) return "Heute";
+  if (days === 1) return "Gestern";
+  if (days > 1 && days < 7) return `Vor ${days} Tagen`;
   return formatShortDate(iso);
 }
 

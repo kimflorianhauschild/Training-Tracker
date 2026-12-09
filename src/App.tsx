@@ -749,15 +749,26 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
       : status.offline
         ? "Offline"
         : status.player?.name ?? "Konto";
+  const initial = (status.player?.name ?? "").trim().charAt(0).toUpperCase() || "?";
+  // Nur Anfangsbuchstabe und Status-Punkt, damit auch lange Namen keinen Platz kosten.
+  // Der volle Name und Details stehen im Konto-Fenster.
   return (
     <button
       type="button"
       className={"account tone-" + tone}
       onClick={onOpen}
       aria-label={`Konto und Abgleich: ${label}`}
+      title={label}
     >
+      <span className="account-initial" aria-hidden="true">
+        {initial}
+      </span>
+      {pending > 0 && (
+        <span className="account-count" aria-hidden="true">
+          {pending > 99 ? "99+" : pending}
+        </span>
+      )}
       <span className="account-dot" aria-hidden="true" />
-      <span className="account-label">{label}</span>
     </button>
   );
 }
@@ -1062,7 +1073,7 @@ function StrengthAreasView({
                 <span className="list-name">{a.name}</span>
                 {a.id && lastByArea.get(a.id) && (
                   <span className="list-meta">
-                    zuletzt {formatRelativeDay(lastByArea.get(a.id)!)}
+                    Zuletzt: {formatRelativeDay(lastByArea.get(a.id)!)}
                   </span>
                 )}
               </span>
@@ -1187,7 +1198,7 @@ function StrengthExercisesView({
                 <span className="list-meta">
                   {last
                     ? `${formatRelativeDay(last.date)} · ${formatSetShort(last)}`
-                    : "noch nicht trainiert"}
+                    : "Noch nicht trainiert"}
                 </span>
               </span>
               <span className="chevron">›</span>
