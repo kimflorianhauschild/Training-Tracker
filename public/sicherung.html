@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trainingsdaten sichern</title>
+<style>
+body { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui; }
+a { display: block; padding: .6rem 0; }
+</style>
+<h1>Trainingsdaten sichern</h1>
+<p>Speichere für jeden angezeigten Datenbestand eine Datei.</p>
+<p id="status" role="status">Lokale Trainingsdaten werden gelesen …</p>
+<div id="files"></div>
+<script type="module">
+const tables = ["strengthAreas", "strengthExercises", "strengthSets", "hangboardSets"];
+const files = document.querySelector("#files");
+const status = document.querySelector("#status");
+
+async function readTrainingData(name) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+  });
+  try {
+    const stores = tables.filter(table => db.objectStoreNames.contains(table));
+    if (!stores.length) return;
+    const rows = await new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, "readonly");
+      const data = {};
+      for (const table of stores) {
+        const request = tx.objectStore(table).getAll();
+        request.onsuccess = () => { data[table] = request.result; };
+      }
+      tx.oncomplete = () => resolve(data);
+      tx.onabort = () => reject(tx.error || new Error("Lesen abgebrochen"));
+    });
+    const exportedAt = new Date().toISOString();
+    const contents = JSON.stringify({ database: name, exportedAt, tables: rows }, null, 2);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
+    link.download = name.replace(/[^a-z0-9_-]/gi, "_") + "-" + exportedAt.replace(/:/g, "-") + ".json";
+    const count = Object.values(rows).reduce((sum, records) => sum + records.length, 0);
+    link.textContent = name + " herunterladen (" + count + " Datensätze)";
+    files.append(link);
+  } finally {
+    db.close();
+  }
+}
+
+try {
+  const databases = await indexedDB.databases();
+  for (const { name } of databases) {
+    if (name && name.startsWith("training-tracker")) await readTrainingData(name);
+  }
+  status.textContent = files.childElementCount
+    ? "Export bereit. Tippe auf den Dateilink und speichere die Datei."
+    : "Hier wurde keine lokale Trainingsdatenbank gefunden.";
+} catch (error) {
+  status.textContent = "Die lokalen Daten konnten nicht vollständig gelesen werden: " + error.message;
+}
+</script>
+</html>
