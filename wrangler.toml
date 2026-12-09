@@ -21,9 +21,16 @@ database_name = "training-tracker"
 database_id = "19563499-8ffd-4a9f-9fbd-bbab836cab42"
 migrations_dir = "migrations"
 
-# Vorschau-Versionen (Pull Requests) nutzen bewusst dieselbe Datenbank:
-# Eine Person, Vorschauen dienen nur zum Ausprobieren von Änderungen.
+# Vorschau-Versionen (Branch `dev` und Pull Requests, `wrangler preview`) dürfen NIE
+# die Live-Datenbank benutzen. Sie nutzen die eigene Dev-Datenbank "training-tracker-dev",
+# die der Workflow "Dev-Datenbank einrichten / auffüllen" angelegt und mit einer Kopie
+# der Live-Daten gefüllt hat. worker/index.ts sperrt die API auf jeder *.workers.dev-Adresse
+# außer der Live-Adresse, solange DB_KIND nicht "dev" ist.
+[previews.vars]
+DB_KIND = "dev"
+
 [[previews.d1_databases]]
 binding = "DB"
-database_name = "training-tracker"
-database_id = "19563499-8ffd-4a9f-9fbd-bbab836cab42"
+database_name = "training-tracker-dev"
+database_id = "5e24e2bf-cd0f-4f21-9048-bc758233f33e"
+migrations_dir = "migrations"

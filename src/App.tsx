@@ -18,7 +18,10 @@ import {
   verticalListSortingStrategy
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import DatePicker from "./DatePicker";
+import StrengthExerciseView from "./ExerciseView";
+import RestTimer, { restTimerEnabled, setRestTimerEnabled } from "./RestTimer";
+import { formatRelativeDay, formatSetShort } from "./format";
+import { useKeepAwake, wakeLockSupported } from "./wakeLock";
 import { useBackHandler } from "./back";
 import {
   ApiError,
@@ -60,98 +63,10 @@ type EditNameRequest = {
   title: string;
   label: string;
   value: string;
+  placeholder?: string;
+  saveLabel?: string;
   onSave: (name: string) => void | Promise<void>;
 };
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso + "T00:00:00");
-  return d.toLocaleDateString("de-DE", {
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric"
-  });
-}
-
-function formatNumber(value: number | string): string {
-  const numericValue =
-    typeof value === "number"
-      ? value
-      : Number(String(value).trim().replace(",", "."));
-  if (!Number.isFinite(numericValue)) {
-    return String(value).replace(".", ",");
-  }
-  return numericValue.toLocaleString("de-DE", {
-    maximumFractionDigits: 2
-  });
-}
-
-function formatWeight(value: number | string | "bodyweight"): string {
-  return value === "bodyweight" ? "Körpergewicht" : `${formatNumber(value)} kg`;
-}
-
-function formatStrengthPerformance(set: StrengthSet): string {
-  if (set.performanceType === "time") {
-    return `${set.reps} mit ${formatWeight(set.weightKg)}`;
-  }
-  return `${formatNumber(set.reps)} × ${formatWeight(set.weightKg)}`;
-}
-
-function groupByDate<T extends { date: string }>(items: T[]): [string, T[]][] {
-  const map = new Map<string, T[]>();
-  for (const item of items) {
-    const arr = map.get(item.date) ?? [];
-    arr.push(item);
-    map.set(item.date, arr);
-  }
-  return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
-}
-
-function useUndoDelete<T>(
-  deleteItem: (item: T) => Promise<void>,
-  restoreItem: (item: T) => Promise<void>
-) {
-  const [deletedItem, setDeletedItem] = useState<T | null>(null);
-  const timeoutRef = useRef<number>();
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current != null) window.clearTimeout(timeoutRef.current);
-    };
-  }, []);
-
-  async function remove(item: T) {
-    await deleteItem(item);
-    if (timeoutRef.current != null) window.clearTimeout(timeoutRef.current);
-    setDeletedItem(item);
-    timeoutRef.current = window.setTimeout(() => setDeletedItem(null), 5000);
-  }
-
-  async function undo() {
-    if (deletedItem == null) return;
-    const item = deletedItem;
-    if (timeoutRef.current != null) window.clearTimeout(timeoutRef.current);
-    setDeletedItem(null);
-    await restoreItem(item);
-  }
-
-  return { deletedItem, remove, undo };
-}
-
-function UndoToast({ onUndo }: { onUndo: () => void }) {
-  return (
-    <div className="undo-toast" role="status">
-      <span>Eintrag gelöscht</span>
-      <button type="button" onClick={onUndo}>
-        Rückgängig
-      </button>
-    </div>
-  );
-}
 
 const SCREENS_KEY = "trainingTracker.screens.v1";
 
@@ -215,11 +130,13 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [screens, setScreens] = useState<Screen[]>(loadScreens);
   const screen = screens[screens.length - 1];
+  const [editMode, setEditMode] = useState(false);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(
     null
   );
   const [editNameRequest, setEditNameRequest] =
     useState<EditNameRequest | null>(null);
+  const keepAwake = useKeepAwake(screen.name === "exercise" && !!sync.player);
 
   // Zuletzt offene Seite merken, damit die App nach dem Neustart dort weitermacht.
   useEffect(() => {
@@ -229,6 +146,12 @@ export default function App() {
   useEffect(() => {
     startAutoSync();
   }, []);
+
+  // Beim Seitenwechsel den Bearbeiten-Modus verlassen und nach oben scrollen.
+  useEffect(() => {
+    setEditMode(false);
+    window.scrollTo(0, 0);
+  }, [screens.length]);
 
   function navigate(nextScreen: Screen) {
     setScreens((current) => [...current, nextScreen]);
@@ -240,13 +163,13 @@ export default function App() {
     );
   }
 
-  const baseTitle =
+  const title =
     screen.name === "exercises"
       ? screen.areaName
       : screen.name === "exercise"
         ? screen.exerciseName
         : "Kraftsport";
-  const title = baseTitle;
+  const subtitle = screen.name === "exercise" ? screen.areaName : null;
 
   if (!sync.player) {
     return (
@@ -266,16 +189,58 @@ export default function App() {
       {screens.slice(1).map((_, i) => (
         <BackLayer key={i} onBack={goBackScreen} />
       ))}
+      {editMode && <BackLayer onBack={() => setEditMode(false)} />}
       <header className="header">
         <div className="header-top">
-          <h1>{title}</h1>
-          <AccountButton onOpen={() => setAccountOpen(true)} />
+          {screens.length > 1 ? (
+            <button
+              type="button"
+              className="icon-button header-back"
+              aria-label="Zurück"
+              onClick={goBackScreen}
+            >
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            </button>
+          ) : (
+            <span className="header-spacer" />
+          )}
+          <div className="header-title">
+            {subtitle && <span className="header-sub">{subtitle}</span>}
+            <h1>{title}</h1>
+          </div>
+          {screen.name === "exercise" && wakeLockSupported && (
+            <button
+              type="button"
+              className={"icon-button awake" + (keepAwake.enabled ? " on" : "")}
+              aria-pressed={keepAwake.enabled}
+              aria-label={
+                keepAwake.enabled
+                  ? "Bildschirm bleibt an. Antippen zum Ausschalten"
+                  : "Bildschirm anlassen"
+              }
+              title={keepAwake.enabled ? "Bildschirm bleibt an" : "Bildschirm anlassen"}
+              onClick={keepAwake.toggle}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+            </button>
+          )}
+          {screen.name !== "exercise" && (
+            <button
+              type="button"
+              className={"edit-toggle" + (editMode ? " on" : "")}
+              onClick={() => setEditMode((v) => !v)}
+            >
+              {editMode ? "Fertig" : "Bearbeiten"}
+            </button>
+          )}
+          {!editMode && <AccountButton onOpen={() => setAccountOpen(true)} />}
         </div>
       </header>
 
       <main className="content">
         {screen.name === "areas" && (
           <StrengthAreasView
+            editMode={editMode}
             onRequestConfirm={(request) => setConfirmRequest(request)}
             onRequestEdit={(request) => setEditNameRequest(request)}
             onOpen={(areaId, areaName) =>
@@ -286,6 +251,7 @@ export default function App() {
         {screen.name === "exercises" && (
           <StrengthExercisesView
             areaId={screen.areaId}
+            editMode={editMode}
             onRequestConfirm={(request) => setConfirmRequest(request)}
             onRequestEdit={(request) => setEditNameRequest(request)}
             onOpen={(exerciseId, exerciseName) =>
@@ -300,12 +266,11 @@ export default function App() {
           />
         )}
         {screen.name === "exercise" && (
-          <StrengthExerciseView
-            exerciseId={screen.exerciseId}
-          />
+          <StrengthExerciseView exerciseId={screen.exerciseId} />
         )}
       </main>
 
+      <RestTimer />
       {sync.needsLogin && <LoginScreen relogin={sync.player.name} />}
       {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} />}
       {confirmRequest && (
@@ -434,6 +399,7 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
     null
   );
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [timerOn, setTimerOn] = useState(restTimerEnabled);
   const fileRef = useRef<HTMLInputElement>(null);
 
   let tone: "ok" | "busy" | "warn" | "error";
@@ -543,6 +509,21 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
         />
 
         <div className="account-menu">
+          <label className="account-row switch-row account-switch">
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2" /><path d="M9 2h6" /></svg>
+            </span>
+            <span className="row-label">Pausentimer nach jedem Satz</span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={timerOn}
+              onChange={(e) => {
+                setTimerOn(e.target.checked);
+                setRestTimerEnabled(e.target.checked);
+              }}
+            />
+          </label>
           <button
             type="button"
             className="account-row"
@@ -721,6 +702,7 @@ function EditNameDialog({
           <input
             type="text"
             value={value}
+            placeholder={request.placeholder}
             autoFocus
             onChange={(event) => setValue(event.target.value)}
           />
@@ -739,7 +721,7 @@ function EditNameDialog({
             className="primary"
             disabled={!canSave || busy}
           >
-            {busy ? "Wird gespeichert ..." : "Speichern"}
+            {busy ? "Wird gespeichert ..." : request.saveLabel ?? "Speichern"}
           </button>
         </div>
       </form>
@@ -751,19 +733,30 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
   const status = useSyncStatus();
   const pending = useLiveQuery(() => db.outbox.count(), [], 0);
   const problem = status.error != null || status.needsLogin;
+  const tone = problem
+    ? "error"
+    : status.syncing
+      ? "busy"
+      : pending > 0 || status.offline
+        ? "warn"
+        : "ok";
   const label = problem
     ? "Sync-Fehler"
     : pending > 0
       ? status.offline
         ? `Offline · ${pending}`
         : `Lädt hoch · ${pending}`
-      : status.player?.name ?? "Konto";
+      : status.offline
+        ? "Offline"
+        : status.player?.name ?? "Konto";
   return (
     <button
-      className={"account" + (problem ? " account-problem" : "")}
+      type="button"
+      className={"account tone-" + tone}
       onClick={onOpen}
-      aria-label="Konto und Abgleich"
+      aria-label={`Konto und Abgleich: ${label}`}
     >
+      <span className="account-dot" aria-hidden="true" />
       <span className="account-label">{label}</span>
     </button>
   );
@@ -771,17 +764,19 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
 
 function SortableList<T extends { id?: string }>({
   items,
+  editing,
   onReorder,
   renderItem
 }: {
   items: T[];
+  editing: boolean;
   onReorder: (ordered: T[]) => void;
   renderItem: (item: T) => React.ReactNode;
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, {
-      activationConstraint: { delay: 200, tolerance: 6 }
+      activationConstraint: { delay: 120, tolerance: 6 }
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates
@@ -795,6 +790,18 @@ function SortableList<T extends { id?: string }>({
     const newIndex = items.findIndex((i) => i.id === over.id);
     if (oldIndex < 0 || newIndex < 0) return;
     onReorder(arrayMove(items, oldIndex, newIndex));
+  }
+
+  if (!editing) {
+    return (
+      <div className="list">
+        {items.map((item) => (
+          <div key={item.id} className="list-item">
+            {renderItem(item)}
+          </div>
+        ))}
+      </div>
+    );
   }
 
   return (
@@ -843,8 +850,9 @@ function SortableRow({
   };
 
   return (
-    <div ref={setNodeRef} style={style} className="list-item">
+    <div ref={setNodeRef} style={style} className="list-item editing">
       <button
+        type="button"
         className="drag-handle"
         aria-label="Zum Verschieben ziehen"
         {...attributes}
@@ -857,37 +865,114 @@ function SortableRow({
   );
 }
 
+/** Zeile im Bearbeiten-Modus: Name, Umbenennen, Löschen. */
+function EditRowActions({
+  name,
+  onRename,
+  onDelete
+}: {
+  name: string;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <span className="edit-row-name">{name}</span>
+      <button
+        type="button"
+        className="row-action rename"
+        aria-label={`${name} umbenennen`}
+        onClick={onRename}
+      >
+        ✎
+      </button>
+      <button
+        type="button"
+        className="row-action delete"
+        aria-label={`${name} löschen`}
+        onClick={onDelete}
+      >
+        ✕
+      </button>
+    </>
+  );
+}
+
+/** Schwebender Knopf unten rechts zum Anlegen. */
+function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="fab" onClick={onClick}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      {label}
+    </button>
+  );
+}
+
+/** Letzter Satz je Übung, für „zuletzt …“ in den Listen. */
+function useLastSets(exerciseIds: string[] | undefined) {
+  return useLiveQuery(async () => {
+    const map = new Map<string, StrengthSet>();
+    if (!exerciseIds || exerciseIds.length === 0) return map;
+    const sets = await db.strengthSets.where("exerciseId").anyOf(exerciseIds).toArray();
+    for (const s of sets) {
+      const prev = map.get(s.exerciseId);
+      if (!prev || s.date > prev.date || (s.date === prev.date && s.createdAt > prev.createdAt)) {
+        map.set(s.exerciseId, s);
+      }
+    }
+    return map;
+  }, [exerciseIds?.join(",")]);
+}
+
 function StrengthAreasView({
+  editMode,
   onRequestConfirm,
   onRequestEdit,
   onOpen
 }: {
+  editMode: boolean;
   onRequestConfirm: (request: ConfirmRequest) => void;
   onRequestEdit: (request: EditNameRequest) => void;
   onOpen: (areaId: string, areaName: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [formOpen, setFormOpen] = useState(true);
-
   const areas = useLiveQuery(
     () => db.strengthAreas.orderBy("sortOrder").toArray(),
     []
   );
+  const exercises = useLiveQuery(() => db.strengthExercises.toArray(), []);
+  const lastSets = useLastSets(exercises?.map((e) => e.id as string));
 
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    const n = name.trim();
-    if (!n) return;
-    const maxOrder = (areas ?? []).reduce(
-      (m, a) => Math.max(m, a.sortOrder),
-      -1
-    );
-    await db.strengthAreas.add({
-      name: n,
-      sortOrder: maxOrder + 1,
-      createdAt: Date.now()
+  // Letztes Training je Bereich (über alle Übungen des Bereichs).
+  const lastByArea = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ex of exercises ?? []) {
+      const s = ex.id ? lastSets?.get(ex.id) : undefined;
+      if (!s) continue;
+      const prev = map.get(ex.areaId);
+      if (!prev || s.date > prev) map.set(ex.areaId, s.date);
+    }
+    return map;
+  }, [exercises, lastSets]);
+
+  function add() {
+    onRequestEdit({
+      title: "Neuer Bereich",
+      label: "Name",
+      value: "",
+      placeholder: "z. B. Brust",
+      saveLabel: "Anlegen",
+      onSave: async (n) => {
+        const maxOrder = (areas ?? []).reduce(
+          (m, a) => Math.max(m, a.sortOrder),
+          -1
+        );
+        await db.strengthAreas.add({
+          name: n,
+          sortOrder: maxOrder + 1,
+          createdAt: Date.now()
+        });
+      }
     });
-    setName("");
   }
 
   async function remove(id?: string) {
@@ -898,11 +983,11 @@ function StrengthAreasView({
       message: `${area?.name ?? "Dieser Bereich"} inklusive aller Übungen und Einträge wirklich löschen?`,
       confirmLabel: "Bereich löschen",
       onConfirm: async () => {
-        const exercises = await db.strengthExercises
+        const exs = await db.strengthExercises
           .where("areaId")
           .equals(id)
           .toArray();
-        for (const ex of exercises) {
+        for (const ex of exs) {
           if (ex.id != null) {
             await db.strengthSets.where("exerciseId").equals(ex.id).delete();
           }
@@ -933,37 +1018,10 @@ function StrengthAreasView({
   }
 
   return (
-    <div>
-      <section className="card collapsible-form">
-        <button
-          type="button"
-          className="form-toggle"
-          aria-expanded={formOpen}
-          aria-label="Neuen Bereich anlegen"
-          onClick={() => {
-            const open = !formOpen;
-            setFormOpen(open);
-          }}
-        >
-          <span>{formOpen ? "Neuer Bereich" : "Neuen Bereich anlegen"}</span>
-          <span aria-hidden="true">{formOpen ? "−" : "+"}</span>
-        </button>
-        {formOpen && (
-          <form className="form" onSubmit={add}>
-            <input
-              type="text"
-              aria-label="Neuer Bereich"
-              value={name}
-              placeholder="z.B. Brust"
-              onChange={(e) => setName(e.target.value)}
-            />
-            <button type="submit" className="primary">
-              Bereich anlegen
-            </button>
-          </form>
-        )}
-      </section>
-
+    <div className="list-screen">
+      {editMode && (
+        <p className="edit-hint">Ziehen zum Sortieren, ✎ zum Umbenennen, ✕ zum Löschen.</p>
+      )}
       {areas && areas.length === 0 && (
         <div className="card empty-actions">
           <p className="empty">Noch keine Bereiche angelegt.</p>
@@ -975,28 +1033,16 @@ function StrengthAreasView({
 
       <SortableList
         items={areas ?? []}
+        editing={editMode}
         onReorder={reorder}
-        renderItem={(a) => (
-          <>
-            <button
-              className="list-main"
-              onClick={() => a.id != null && onOpen(a.id, a.name)}
-            >
-              <span>{a.name}</span>
-              <span className="chevron">›</span>
-            </button>
-            <button className="del" onClick={() => remove(a.id)}>
-              ✕
-            </button>
-            <button
-              type="button"
-              className="edit"
-              aria-label={`${a.name} bearbeiten`}
-              title="Bereich bearbeiten"
-              onClick={() =>
+        renderItem={(a) =>
+          editMode ? (
+            <EditRowActions
+              name={a.name}
+              onRename={() =>
                 a.id != null &&
                 onRequestEdit({
-                  title: "Bereich bearbeiten",
+                  title: "Bereich umbenennen",
                   label: "Bereichsname",
                   value: a.name,
                   onSave: async (name) => {
@@ -1004,30 +1050,45 @@ function StrengthAreasView({
                   }
                 })
               }
+              onDelete={() => remove(a.id)}
+            />
+          ) : (
+            <button
+              type="button"
+              className="list-main"
+              onClick={() => a.id != null && onOpen(a.id, a.name)}
             >
-              ✎
+              <span className="list-text">
+                <span className="list-name">{a.name}</span>
+                {a.id && lastByArea.get(a.id) && (
+                  <span className="list-meta">
+                    zuletzt {formatRelativeDay(lastByArea.get(a.id)!)}
+                  </span>
+                )}
+              </span>
+              <span className="chevron">›</span>
             </button>
-          </>
-        )}
+          )
+        }
       />
+      {!editMode && <AddButton label="Neuer Bereich" onClick={add} />}
     </div>
   );
 }
 
 function StrengthExercisesView({
   areaId,
+  editMode,
   onRequestConfirm,
   onRequestEdit,
   onOpen
 }: {
   areaId: string;
+  editMode: boolean;
   onRequestConfirm: (request: ConfirmRequest) => void;
   onRequestEdit: (request: EditNameRequest) => void;
   onOpen: (exerciseId: string, exerciseName: string) => void;
 }) {
-  const [name, setName] = useState("");
-  const [formOpen, setFormOpen] = useState(true);
-
   const exercises = useLiveQuery(
     () =>
       db.strengthExercises
@@ -1036,22 +1097,28 @@ function StrengthExercisesView({
         .sortBy("sortOrder"),
     [areaId]
   );
+  const lastSets = useLastSets(exercises?.map((e) => e.id as string));
 
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    const n = name.trim();
-    if (!n) return;
-    const maxOrder = (exercises ?? []).reduce(
-      (m, ex) => Math.max(m, ex.sortOrder),
-      -1
-    );
-    await db.strengthExercises.add({
-      areaId,
-      name: n,
-      sortOrder: maxOrder + 1,
-      createdAt: Date.now()
+  function add() {
+    onRequestEdit({
+      title: "Neue Übung",
+      label: "Name",
+      value: "",
+      placeholder: "z. B. Bankdrücken",
+      saveLabel: "Anlegen",
+      onSave: async (n) => {
+        const maxOrder = (exercises ?? []).reduce(
+          (m, ex) => Math.max(m, ex.sortOrder),
+          -1
+        );
+        await db.strengthExercises.add({
+          areaId,
+          name: n,
+          sortOrder: maxOrder + 1,
+          createdAt: Date.now()
+        });
+      }
     });
-    setName("");
   }
 
   async function remove(id?: string) {
@@ -1079,65 +1146,27 @@ function StrengthExercisesView({
   }
 
   return (
-    <div>
-      <section className="card collapsible-form">
-        <button
-          type="button"
-          className="form-toggle"
-          aria-expanded={formOpen}
-          aria-label="Neue Übung anlegen"
-          onClick={() => {
-            const open = !formOpen;
-            setFormOpen(open);
-          }}
-        >
-          <span>{formOpen ? "Neue Übung" : "Neue Übung anlegen"}</span>
-          <span aria-hidden="true">{formOpen ? "−" : "+"}</span>
-        </button>
-        {formOpen && (
-          <form className="form" onSubmit={add}>
-            <input
-              type="text"
-              aria-label="Neue Übung"
-              value={name}
-              placeholder="z.B. Bankdrücken"
-              onChange={(e) => setName(e.target.value)}
-            />
-            <button type="submit" className="primary">
-              Übung anlegen
-            </button>
-          </form>
-        )}
-      </section>
-
+    <div className="list-screen">
+      {editMode && (
+        <p className="edit-hint">Ziehen zum Sortieren, ✎ zum Umbenennen, ✕ zum Löschen.</p>
+      )}
       {exercises && exercises.length === 0 && (
         <p className="empty">Noch keine Übungen in diesem Bereich.</p>
       )}
 
       <SortableList
         items={exercises ?? []}
+        editing={editMode}
         onReorder={reorder}
-        renderItem={(ex) => (
-          <>
-            <button
-              className="list-main"
-              onClick={() => ex.id != null && onOpen(ex.id, ex.name)}
-            >
-              <span>{ex.name}</span>
-              <span className="chevron">›</span>
-            </button>
-            <button className="del" onClick={() => remove(ex.id)}>
-              ✕
-            </button>
-            <button
-              type="button"
-              className="edit"
-              aria-label={`${ex.name} bearbeiten`}
-              title="Übung bearbeiten"
-              onClick={() =>
+        renderItem={(ex) => {
+          const last = ex.id ? lastSets?.get(ex.id) : undefined;
+          return editMode ? (
+            <EditRowActions
+              name={ex.name}
+              onRename={() =>
                 ex.id != null &&
                 onRequestEdit({
-                  title: "Übung bearbeiten",
+                  title: "Übung umbenennen",
                   label: "Übungsname",
                   value: ex.name,
                   onSave: async (name) => {
@@ -1145,307 +1174,28 @@ function StrengthExercisesView({
                   }
                 })
               }
+              onDelete={() => remove(ex.id)}
+            />
+          ) : (
+            <button
+              type="button"
+              className="list-main"
+              onClick={() => ex.id != null && onOpen(ex.id, ex.name)}
             >
-              ✎
-            </button>
-          </>
-        )}
-      />
-    </div>
-  );
-}
-
-function StrengthExerciseView({
-  exerciseId
-}: {
-  exerciseId: string;
-}) {
-  const [formOpen, setFormOpen] = useState(true);
-  const [performanceType, setPerformanceType] = useState<"reps" | "time">(
-    "reps"
-  );
-  const [reps, setReps] = useState("");
-  const [weightType, setWeightType] = useState<"bodyweight" | "added">(
-    "added"
-  );
-  const [weightKg, setWeightKg] = useState("");
-  const [date, setDate] = useState(today());
-  const [isPr, setIsPr] = useState(false);
-  const [notes, setNotes] = useState("");
-  const [editingSet, setEditingSet] = useState<StrengthSet | null>(null);
-
-  const sets = useLiveQuery(
-    () => db.strengthSets.where("exerciseId").equals(exerciseId).toArray(),
-    [exerciseId]
-  );
-
-  const {
-    deletedItem,
-    remove: removeSet,
-    undo
-  } = useUndoDelete<StrengthSet>(
-    async (set) => {
-      if (set.id != null) await db.strengthSets.delete(set.id);
-    },
-    async (set) => {
-      await db.strengthSets.add(set);
-    }
-  );
-
-  const sorted = useMemo(
-    () => [...(sets ?? [])].sort((a, b) => b.createdAt - a.createdAt),
-    [sets]
-  );
-
-  const lastSet = sorted[0];
-
-  // Eingaben mit den Werten des letzten Trainings vorbelegen.
-  useEffect(() => {
-    if (lastSet) {
-      setPerformanceType(lastSet.performanceType ?? "reps");
-      setReps(String(lastSet.reps));
-      setIsPr(lastSet.isPr ?? false);
-      if (lastSet.weightKg === "bodyweight") {
-        setWeightType("bodyweight");
-        setWeightKg("");
-      } else {
-        setWeightType("added");
-        setWeightKg(String(lastSet.weightKg));
-      }
-    }
-  }, [lastSet?.id]);
-
-  const grouped = useMemo(() => groupByDate(sorted), [sorted]);
-
-  function edit(set: StrengthSet) {
-    setFormOpen(true);
-    setEditingSet(set);
-    setPerformanceType(set.performanceType ?? "reps");
-    setReps(String(set.reps));
-    setDate(set.date);
-    setIsPr(set.isPr ?? false);
-    setNotes(set.notes ?? "");
-    if (set.weightKg === "bodyweight") {
-      setWeightType("bodyweight");
-      setWeightKg("");
-    } else {
-      setWeightType("added");
-      setWeightKg(String(set.weightKg));
-    }
-  }
-
-  function cancelEdit() {
-    setEditingSet(null);
-    setIsPr(false);
-    setNotes("");
-  }
-
-  async function add(e: React.FormEvent) {
-    e.preventDefault();
-    const performanceValue = reps.trim();
-    if (
-      performanceValue === "" ||
-      (performanceType === "reps" && !/^\d+(?:[.,]\d+)?$/.test(performanceValue)) ||
-      (weightType === "added" && weightKg === "")
-    )
-      return;
-    const values = {
-      exerciseId,
-      date,
-      reps:
-        performanceType === "reps"
-          ? Number(performanceValue.replace(",", "."))
-          : performanceValue,
-      performanceType,
-      weightKg:
-        weightType === "bodyweight"
-          ? "bodyweight"
-          : Number(weightKg.replace(",", ".")),
-      isPr,
-      notes: notes.trim() || undefined,
-      createdAt: editingSet?.createdAt ?? Date.now()
-    } satisfies Omit<StrengthSet, "id">;
-    if (editingSet?.id != null) {
-      await db.strengthSets.update(editingSet.id, values);
-      setEditingSet(null);
-    } else {
-      await db.strengthSets.add(values);
-    }
-    setIsPr(false);
-    setNotes("");
-  }
-
-  return (
-    <div>
-      <section className="card collapsible-form">
-        <button
-          type="button"
-          className="form-toggle"
-          aria-expanded={formOpen}
-          aria-label={
-            editingSet ? "Satz bearbeiten" : "Wiederholungen eintragen"
-          }
-          onClick={() => setFormOpen((open) => !open)}
-        >
-          {!formOpen && <span>Wiederholungen eintragen</span>}
-          <span aria-hidden="true">{formOpen ? "−" : "+"}</span>
-        </button>
-        {formOpen && (
-          <form className="form" onSubmit={add}>
-            <div className="row">
-              <label>
-                Art
-                <span className="select-wrap">
-                  <select
-                    value={performanceType}
-                    onChange={(e) =>
-                      setPerformanceType(e.target.value as "reps" | "time")
-                    }
-                  >
-                    <option value="reps">Wiederholungen</option>
-                    <option value="time">Zeit</option>
-                  </select>
+              <span className="list-text">
+                <span className="list-name">{ex.name}</span>
+                <span className="list-meta">
+                  {last
+                    ? `${formatRelativeDay(last.date)} · ${formatSetShort(last)}`
+                    : "noch nicht trainiert"}
                 </span>
-                <input
-                  type={performanceType === "reps" ? "number" : "text"}
-                  inputMode={performanceType === "reps" ? "numeric" : "text"}
-                  aria-label={performanceType === "reps" ? "Anzahl" : "Zeit"}
-                  value={reps}
-                  placeholder={
-                    performanceType === "time" ? "z. B. 30 Sekunden" : undefined
-                  }
-                  onChange={(e) => setReps(e.target.value)}
-                />
-              </label>
-              <label>
-                Gewicht
-                <span className="select-wrap">
-                  <select
-                    value={weightType}
-                    onChange={(e) =>
-                      setWeightType(e.target.value as "bodyweight" | "added")
-                    }
-                  >
-                    <option value="bodyweight">Körpergewicht</option>
-                    <option value="added">Zusatzgewicht</option>
-                  </select>
-                </span>
-                {weightType === "added" && (
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step="0.5"
-                    value={weightKg}
-                    placeholder="z. B. 20"
-                    onChange={(e) => setWeightKg(e.target.value)}
-                  />
-                )}
-              </label>
-            </div>
-            <label>
-              Datum
-              <DatePicker value={date} onChange={setDate} />
-            </label>
-            <label>
-              <span className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={isPr}
-                  onChange={(e) => setIsPr(e.target.checked)}
-                />
-                Als PR markieren
               </span>
-            </label>
-            <label>
-              Zusatz
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </label>
-            <div className="form-actions">
-              <button type="submit" className="primary">
-                {editingSet ? "Änderungen speichern" : "Satz speichern"}
-              </button>
-              {editingSet && (
-                <button type="button" className="ghost" onClick={cancelEdit}>
-                  Abbrechen
-                </button>
-              )}
-            </div>
-          </form>
-        )}
-      </section>
-
-      {sorted.some((set) => set.isPr) && (
-        <section className="card pr-summary">
-          <h3>Aktueller PR</h3>
-          {(() => {
-            const pr = sorted.find((set) => set.isPr);
-            if (!pr) return null;
-            return (
-              <>
-                <strong>
-                  {formatStrengthPerformance(pr)}
-                </strong>
-                <span>{formatDate(pr.date)}</span>
-                {pr.notes && <span>{pr.notes}</span>}
-              </>
-            );
-          })()}
-        </section>
-      )}
-
-      <History empty="Noch keine Einträge für diese Übung.">
-        {grouped.map(([d, items]) => (
-          <section key={d} className="card day">
-            <h3>{formatDate(d)}</h3>
-            <ul>
-              {(items as StrengthSet[]).map((s) => (
-                <li key={s.id}>
-                  <div className="entry-row">
-                    <span className="entry-main">
-                      {formatStrengthPerformance(s)}
-                      {s.isPr && <span className="pr-badge">PR</span>}
-                    </span>
-                    <button className="del" onClick={() => removeSet(s)}>
-                      ✕
-                    </button>
-                    <button
-                      type="button"
-                      className="edit"
-                      aria-label="Satz bearbeiten"
-                      title="Satz bearbeiten"
-                      onClick={() => edit(s)}
-                    >
-                      ✎
-                    </button>
-                  </div>
-                  {s.notes && <span className="entry-note">{s.notes}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </History>
-      {deletedItem && <UndoToast onUndo={undo} />}
-    </div>
-  );
-}
-
-function History({
-  children,
-  empty
-}: {
-  children: React.ReactNode;
-  empty: string;
-}) {
-  const hasContent = Array.isArray(children) ? children.length > 0 : !!children;
-  return (
-    <div className="history">
-      <h2>Verlauf</h2>
-      {hasContent ? children : <p className="empty">{empty}</p>}
+              <span className="chevron">›</span>
+            </button>
+          );
+        }}
+      />
+      {!editMode && <AddButton label="Neue Übung" onClick={add} />}
     </div>
   );
 }

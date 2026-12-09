@@ -42,4 +42,20 @@ npm run dev:full                         # http://localhost:8787
 5. **Worker anlegen:** *Workers & Pages → Anwendung erstellen → Aus Git-Repository*, Repo `Training-Tracker`, Projektname `training-tracker`, Build-Befehl `npm run build`, Bereitstellungsbefehl `npx wrangler deploy`.
 6. Im Worker *Einstellungen → Variablen und Geheimnisse*: `SETUP_CODE` als **Secret** anlegen.
 
-Jeder Push auf `main` wird danach automatisch veröffentlicht, Pull Requests bekommen eine Vorschau-Version (mit derselben Datenbank).
+Jeder Push auf `main` wird danach automatisch veröffentlicht. Der Branch `dev` und Pull Requests bekommen Vorschau-Versionen (siehe unten).
+
+## Branches: `dev` und `main`
+
+Wie bei der Sudoku-App:
+
+- **`dev`** ist der Entwicklungs-Branch. Neue Arbeit landet per Pull Request auf `dev` (oder direkt dort).
+- **`main`** ist die Live-App. Was fertig ist, kommt per Pull Request **`dev` → `main`** live.
+
+| Branch | Adresse | Datenbank |
+| --- | --- | --- |
+| `main` | https://training-tracker.kim-hauschild.workers.dev | `training-tracker` (Live-Daten) |
+| `dev` und Pull Requests | Vorschau-Adresse, z. B. `dev-training-tracker.kim-hauschild.workers.dev` | `training-tracker-dev` (Kopie) |
+
+Vorschauen schreiben **nie** in die Live-Datenbank. Sie nutzen die Dev-Datenbank `training-tracker-dev` (Bindung im Block `[previews]` in `wrangler.toml`). Der Workflow **„Dev-Datenbank einrichten / auffüllen“** legt sie an, füllt sie einmal mit einer Kopie der Live-Daten (Konten inklusive, man meldet sich dort also mit demselben Namen und Passwort an) und wendet bei jedem Push auf `dev` neue Migrationen an. Manuell mit Häkchen „neu befüllen“ gestartet, ersetzt er die Dev-Daten durch eine frische Kopie. Migrationen für die Live-Datenbank laufen erst, wenn sie auf `main` ankommen.
+
+Wichtig: In Cloudflare muss der Bereitstellungsbefehl für Nicht-Produktions-Branches `npx wrangler preview` sein. Mit `npx wrangler versions upload` würde eine Vorschau die Live-Datenbank benutzen. Als Sicherheitsnetz antwortet die API auf jeder `*.workers.dev`-Adresse außer der Live-Adresse nur, wenn die Variable `DB_KIND = "dev"` gesetzt ist (kommt aus `[previews.vars]`).

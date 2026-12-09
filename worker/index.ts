@@ -11,6 +11,20 @@ import { error, type Env, type Handler } from "./lib/http";
 
 type Route = { onRequestGet?: Handler; onRequestPost?: Handler };
 
+/** Adresse der Live-App. Nur sie darf mit der Live-Datenbank arbeiten. */
+const LIVE_HOST = "training-tracker.kim-hauschild.workers.dev";
+
+/**
+ * Sicherheitsnetz: Eine Vorschau- oder Versions-Adresse (`…-training-tracker.….workers.dev`)
+ * darf nur mit der Dev-Datenbank laufen (Variable DB_KIND = "dev" aus `[previews.vars]`).
+ * Hängt sie doch an der Live-Datenbank, etwa weil Cloudflare `wrangler versions upload`
+ * statt `wrangler preview` benutzt hat, antwortet die API nicht.
+ */
+function blocksLiveData(hostname: string, env: Env): boolean {
+  if (env.DB_KIND === "dev") return false;
+  return hostname.endsWith(".workers.dev") && hostname !== LIVE_HOST;
+}
+
 const routes: Record<string, Route> = {
   "/api/login": login,
   "/api/logout": logout,
@@ -21,8 +35,11 @@ const routes: Record<string, Route> = {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const { pathname, hostname } = new URL(request.url);
     if (!pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (blocksLiveData(hostname, env)) {
+      return error(503, "Diese Vorschau ist nicht mit der Dev-Datenbank verbunden und darf die Live-Daten nicht benutzen");
+    }
 
     const route = routes[pathname];
     if (!route) return error(404, "Unbekannter Endpunkt");
