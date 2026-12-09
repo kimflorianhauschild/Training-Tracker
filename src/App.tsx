@@ -1062,7 +1062,7 @@ function StrengthAreasView({
                 <span className="list-name">{a.name}</span>
                 {a.id && lastByArea.get(a.id) && (
                   <span className="list-meta">
-                    zuletzt {formatRelativeDay(lastByArea.get(a.id)!)}
+                    Zuletzt: {formatRelativeDay(lastByArea.get(a.id)!)}
                   </span>
                 )}
               </span>
@@ -1187,7 +1187,7 @@ function StrengthExercisesView({
                 <span className="list-meta">
                   {last
                     ? `${formatRelativeDay(last.date)} · ${formatSetShort(last)}`
-                    : "noch nicht trainiert"}
+                    : "Noch nicht trainiert"}
                 </span>
               </span>
               <span className="chevron">›</span>
