@@ -26,4 +26,6 @@ migrations_dir = "migrations"
 # "training-tracker-dev", die der Workflow "Dev-Datenbank einrichten / auffüllen"
 # anlegt und mit einer Kopie der Live-Daten füllt. Bis ihre ID hier eingetragen ist,
 # haben Vorschauen absichtlich gar keine Datenbank.
+# Zusätzlich sperrt worker/index.ts die API auf jeder *.workers.dev-Adresse außer der
+# Live-Adresse, solange DB_KIND nicht "dev" ist.
 [previews]

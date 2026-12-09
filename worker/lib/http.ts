@@ -5,6 +5,8 @@ export interface Env {
   ASSETS: Fetcher;
   /** Code, den man zum Anlegen eines Kontos braucht (Cloudflare Secret). */
   SETUP_CODE?: string;
+  /** "dev" in Vorschauen mit der Dev-Datenbank (`[previews.vars]` in wrangler.toml). */
+  DB_KIND?: string;
 }
 
 export type Handler = (ctx: { request: Request; env: Env }) => Promise<Response>;
