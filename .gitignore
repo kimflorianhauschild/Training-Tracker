@@ -18,3 +18,7 @@ dist-ssr
 .vscode/*
 !.vscode/extensions.json
 .DS_Store
+
+# Cloudflare
+.wrangler
+.dev.vars

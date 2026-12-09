@@ -1,0 +1,3 @@
+# Lokale Secrets für `npm run dev:full` (als .dev.vars kopieren, wird nicht committet).
+# In Cloudflare: Worker → Einstellungen → Variablen und Geheimnisse → SETUP_CODE als Secret.
+SETUP_CODE=dein-einrichtungscode

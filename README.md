@@ -1,2 +1,45 @@
 # Training-Tracker
-App zum Tracken des Trainingsfortschritts 
+
+App zum Tracken des Trainingsfortschritts (Kraftsport und Hangboard). Läuft im Browser und lässt sich auf dem Smartphone als App installieren (PWA). Aufgebaut wie die Sudoku-App.
+
+- **Frontend:** React + TypeScript + Vite, PWA über `vite-plugin-pwa`
+- **Hosting und Backend:** ein Cloudflare Worker (`worker/`), der die App ausliefert und unter `/api` mit der D1-Datenbank `training-tracker` spricht
+- **Offline:** Alle Einträge werden zuerst auf dem Gerät gespeichert (IndexedDB, `src/db.ts`) und in einem Ausgang vorgemerkt. Sobald Netz da ist, lädt `src/sync.ts` den Ausgang hoch und holt Änderungen von anderen Geräten ab. Oben rechts steht, wie viele Änderungen noch nicht hochgeladen sind.
+
+## Anmeldung
+
+Name + Passwort (4–64 Zeichen), wie in der Sudoku-App. Ein Konto anlegen kann nur, wer den **Einrichtungscode** kennt (Secret `SETUP_CODE` in Cloudflare). Passwörter werden mit PBKDF2 gehasht, die Sitzung liegt in einem HttpOnly-Cookie (180 Tage). Nach 5 falschen Passwörtern ist das Konto 15 Minuten gesperrt.
+
+## Datenbank (D1)
+
+Schema: `migrations/0001_init.sql`
+
+- `players`, `sessions`: Konten und Anmeldungen
+- `records`: alle Trainingsdaten, ein Datensatz je Bereich, Übung oder Satz (`tbl`, `id`, `data` als JSON). Gelöschte Einträge bleiben als `deleted = 1` stehen, damit andere Geräte das Löschen mitbekommen.
+- `meta.rev`: fortlaufende Nummer; jedes Gerät holt sich alles, was neuer ist als seine zuletzt gesehene Nummer
+
+API (`worker/api/`): `POST register`, `POST login`, `POST logout`, `GET me`, `POST sync`.
+
+## Daten aus der alten App übernehmen
+
+Die alte Version (GitHub Pages + Dexie Cloud) hat die Seite `sicherung.html`, die alle lokalen Trainingsdaten als JSON-Datei speichert. In der neuen App: oben rechts aufs Konto tippen → **Sicherung importieren** → Datei wählen. Die IDs bleiben erhalten, ein erneuter Import überschreibt nur und legt nichts doppelt an.
+
+## Lokal starten
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars          # Einrichtungscode für lokal
+npm run db:migrate:local
+npm run dev:full                         # http://localhost:8787
+```
+
+## Einrichtung in Cloudflare
+
+1. **D1-Datenbank** `training-tracker` anlegen (erledigt, ID steht in `wrangler.toml`).
+2. **API-Token** unter *My Profile → API Tokens → Create Token → Custom token* mit dem Recht *Account → D1 → Edit*.
+3. In GitHub unter *Settings → Secrets and variables → Actions* die Repository-Secrets `CLOUDFLARE_API_TOKEN` und `CLOUDFLARE_ACCOUNT_ID` anlegen.
+4. Unter *Actions* den Workflow **„Datenbank einrichten / aktualisieren“** starten. Er legt die Tabellen an.
+5. **Worker anlegen:** *Workers & Pages → Anwendung erstellen → Aus Git-Repository*, Repo `Training-Tracker`, Projektname `training-tracker`, Build-Befehl `npm run build`, Bereitstellungsbefehl `npx wrangler deploy`.
+6. Im Worker *Einstellungen → Variablen und Geheimnisse*: `SETUP_CODE` als **Secret** anlegen.
+
+Jeder Push auf `main` wird danach automatisch veröffentlicht, Pull Requests bekommen eine Vorschau-Version (mit derselben Datenbank).

@@ -3,13 +3,12 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  base: "/Training-Tracker/",
   plugins: [
     react(),
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
-        navigateFallbackDenylist: [/\/sicherung\.html$/]
+        navigateFallbackDenylist: [/^\/api\//, /\/sicherung\.html$/]
       },
       includeAssets: ["favicon.svg", "icon-192.png", "icon-512.png"],
       manifest: {
@@ -20,7 +19,9 @@ export default defineConfig({
         background_color: "#111827",
         display: "standalone",
         orientation: "portrait",
-        start_url: "./",
+        lang: "de",
+        start_url: "/",
+        scope: "/",
         icons: [
           {
             src: "icon-192.png",
