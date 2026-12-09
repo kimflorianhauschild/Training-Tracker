@@ -94,3 +94,27 @@ export function parseNumber(value: string): number | null {
 export function numberToInput(n: number): string {
   return String(Math.round(n * 100) / 100).replace(".", ",");
 }
+
+/** Passende Beispiel-Übung je Bereich für den Platzhalter bei „Neue Übung“. */
+const EXAMPLE_EXERCISES: [RegExp, string][] = [
+  [/brust|chest/, "Bankdrücken"],
+  [/rücken|ruecken|back|lat/, "Klimmzüge"],
+  [/schulter|shoulder/, "Schulterdrücken"],
+  [/bizeps|biceps/, "Langhantel-Curls"],
+  [/trizeps|triceps/, "Dips"],
+  [/unterarm|forearm|griff/, "Handgelenk-Curls"],
+  [/finger/, "Hangboard 20 mm"],
+  [/wade/, "Wadenheben"],
+  [/po\b|gesäß|glute/, "Hip Thrust"],
+  [/bein|leg|oberschenkel/, "Kniebeugen"],
+  [/bauch|core|rumpf|abs/, "Crunches"],
+  [/nacken|trapez/, "Shrugs"],
+  [/cardio|ausdauer/, "Rudergerät"],
+  [/ganzkörper|ganzkoerper|full/, "Burpees"]
+];
+
+export function exampleExercise(areaName: string): string {
+  const name = areaName.toLowerCase();
+  const hit = EXAMPLE_EXERCISES.find(([re]) => re.test(name));
+  return hit ? hit[1] : "Name der Übung";
+}
