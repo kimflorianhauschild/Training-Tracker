@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLiveQuery, useObservable } from "dexie-react-hooks";
+import { useLiveQuery } from "dexie-react-hooks";
 import {
   DndContext,
   KeyboardSensor,
@@ -19,6 +19,17 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import DatePicker from "./DatePicker";
+import { useBackHandler } from "./back";
+import {
+  ApiError,
+  importBackup,
+  login,
+  logout,
+  register,
+  startAutoSync,
+  syncNow,
+  useSyncStatus
+} from "./sync";
 import {
   db,
   DEFAULT_STRENGTH_AREAS,
@@ -145,47 +156,90 @@ function UndoToast({ onUndo }: { onUndo: () => void }) {
   );
 }
 
+const SCREENS_KEY = "trainingTracker.screens.v1";
+
+function isScreen(value: unknown): value is Screen {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  switch (v.name) {
+    case "home":
+    case "hangboard":
+    case "areas":
+      return true;
+    case "exercises":
+      return typeof v.areaId === "string" && typeof v.areaName === "string";
+    case "exercise":
+      return (
+        typeof v.areaId === "string" &&
+        typeof v.areaName === "string" &&
+        typeof v.exerciseId === "string" &&
+        typeof v.exerciseName === "string"
+      );
+    default:
+      return false;
+  }
+}
+
+function loadScreens(): Screen[] {
+  try {
+    const raw = localStorage.getItem(SCREENS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (
+      Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every(isScreen) &&
+      parsed[0].name === "home"
+    ) {
+      return parsed;
+    }
+  } catch {
+    // ungültiger Eintrag: auf der Startseite beginnen
+  }
+  return [{ name: "home" }];
+}
+
+function saveScreens(screens: Screen[]) {
+  try {
+    localStorage.setItem(SCREENS_KEY, JSON.stringify(screens));
+  } catch {
+    // Speicher voll oder gesperrt: dann eben ohne Merken
+  }
+}
+
+/** Eine geöffnete Unterseite: Die Zurück-Geste führt eine Ebene zurück, statt die App zu verlassen. */
+function BackLayer({ onBack }: { onBack: () => void }) {
+  useBackHandler(true, onBack);
+  return null;
+}
+
 export default function App() {
-  const [screen, setScreen] = useState<Screen>({ name: "home" });
+  const sync = useSyncStatus();
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [screens, setScreens] = useState<Screen[]>(loadScreens);
+  const screen = screens[screens.length - 1];
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(
     null
   );
   const [editNameRequest, setEditNameRequest] =
     useState<EditNameRequest | null>(null);
 
+  // Zuletzt offene Seite merken, damit die App nach dem Neustart dort weitermacht.
   useEffect(() => {
-    const historyState = window.history.state as {
-      trainingTrackerScreen?: Screen;
-    } | null;
+    saveScreens(screens);
+  }, [screens]);
 
-    if (!historyState?.trainingTrackerScreen) {
-      window.history.replaceState(
-        { trainingTrackerScreen: { name: "home" } },
-        "",
-        window.location.href
-      );
-    } else {
-      setScreen(historyState.trainingTrackerScreen);
-    }
-
-    function handlePopState(event: PopStateEvent) {
-      const state = event.state as {
-        trainingTrackerScreen?: Screen;
-      } | null;
-      setScreen(state?.trainingTrackerScreen ?? { name: "home" });
-    }
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
+  useEffect(() => {
+    startAutoSync();
   }, []);
 
   function navigate(nextScreen: Screen) {
-    window.history.pushState(
-      { trainingTrackerScreen: nextScreen },
-      "",
-      window.location.href
+    setScreens((current) => [...current, nextScreen]);
+  }
+
+  function goBackScreen() {
+    setScreens((current) =>
+      current.length > 1 ? current.slice(0, -1) : current
     );
-    setScreen(nextScreen);
   }
 
   const subtitle =
@@ -208,12 +262,28 @@ export default function App() {
           : "Training Tracker";
   const title = baseTitle;
 
-  return (
+  if (!sync.player) {
+    return (
       <div className="app">
+        <header className="header">
+          <div className="header-top">
+            <h1>Training Tracker</h1>
+          </div>
+        </header>
+        <LoginScreen />
+      </div>
+    );
+  }
+
+  return (
+    <div className="app">
+      {screens.slice(1).map((_, i) => (
+        <BackLayer key={i} onBack={goBackScreen} />
+      ))}
       <header className="header">
         <div className="header-top">
           <h1>{title}</h1>
-          <AccountButton />
+          <AccountButton onOpen={() => setAccountOpen(true)} />
         </div>
         {subtitle && <p className="subtitle">{subtitle}</p>}
       </header>
@@ -253,7 +323,8 @@ export default function App() {
         )}
       </main>
 
-      <LoginDialog />
+      {sync.needsLogin && <LoginScreen relogin={sync.player.name} />}
+      {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} />}
       {confirmRequest && (
         <ConfirmDialog
           request={confirmRequest}
@@ -270,108 +341,205 @@ export default function App() {
   );
 }
 
-function translateAlert(a: {
-  type: string;
-  message: string;
-  messageCode?: string;
-}): string {
-  switch (a.messageCode) {
-    case "INVALID_OTP":
-      return "Der Code ist ungültig. Bitte versuche es erneut.";
-    case "OTP_SENT":
-      return "Ein Anmelde-Code wurde an deine E-Mail-Adresse gesendet.";
-    default:
-      return a.message;
-  }
-}
+function LoginScreen({ relogin }: { relogin?: string }) {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [name, setName] = useState(relogin ?? "");
+  const [password, setPassword] = useState("");
+  const [setupCode, setSetupCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
 
-function LoginDialog() {
-  const ui = useObservable(db.cloud.userInteraction);
-  const [values, setValues] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    setValues({});
-  }, [ui]);
-
-  if (!ui) return null;
-
-  const titles: Record<string, string> = {
-    email: "Anmelden",
-    otp: "Code bestätigen"
-  };
-  const submitLabels: Record<string, string> = {
-    email: "Weiter",
-    otp: "Anmelden"
-  };
-  const fieldLabels: Record<string, string> = {
-    email: "E-Mail-Adresse",
-    otp: "Anmelde-Code"
-  };
-  const fieldPlaceholders: Record<string, string> = {
-    email: "name@beispiel.de",
-    otp: "Code aus der E-Mail"
-  };
-
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    ui!.onSubmit(values);
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (mode === "login") await login(name.trim(), password);
+      else await register(setupCode, name.trim(), password);
+    } catch (err) {
+      setMessage(
+        err instanceof ApiError
+          ? err.message
+          : "Keine Verbindung zum Server. Bitte später noch einmal versuchen."
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div className="modal-backdrop">
       <form className="modal card" onSubmit={submit}>
-        <h2 className="modal-title">{titles[ui.type] ?? ui.title}</h2>
-
-        {ui.type === "otp" && (
+        <h2 className="modal-title">
+          {mode === "login" ? "Anmelden" : "Konto anlegen"}
+        </h2>
+        {relogin && (
           <p className="modal-text">
-            Wir haben dir einen Anmelde-Code per E-Mail geschickt. Bitte gib ihn
-            hier ein.
+            Deine Anmeldung ist abgelaufen. Deine Einträge auf diesem Gerät
+            bleiben erhalten und werden nach dem Anmelden hochgeladen.
           </p>
         )}
-
-        {ui.alerts?.map((a, i) => (
-          <p key={i} className={"modal-alert " + a.type}>
-            {translateAlert(a)}
-          </p>
-        ))}
-
-        {Object.entries(ui.fields).map(([name, rawField]) => {
-          const field = rawField as {
-            type?: string;
-            label?: string;
-            placeholder?: string;
-          };
-          const numeric = name === "otp" || field.type === "number";
-          return (
-            <label key={name} className="modal-field">
-              {fieldLabels[name] ?? field.label ?? name}
-              <input
-                type={field.type === "email" ? "email" : "text"}
-                inputMode={numeric ? "numeric" : undefined}
-                autoFocus
-                value={values[name] ?? ""}
-                placeholder={fieldPlaceholders[name] ?? field.placeholder}
-                onChange={(e) =>
-                  setValues((v) => ({ ...v, [name]: e.target.value }))
-                }
-              />
-            </label>
-          );
-        })}
-
+        {message && <p className="modal-alert error">{message}</p>}
+        {mode === "register" && (
+          <label className="modal-field">
+            Einrichtungscode
+            <input
+              value={setupCode}
+              onChange={(e) => setSetupCode(e.target.value)}
+              autoComplete="off"
+              required
+            />
+          </label>
+        )}
+        <label className="modal-field">
+          Name
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoComplete="username"
+            required
+            autoFocus={!relogin}
+          />
+        </label>
+        <label className="modal-field">
+          Passwort
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            minLength={4}
+            maxLength={64}
+            required
+            autoFocus={!!relogin}
+          />
+        </label>
         <div className="modal-actions">
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => ui.onCancel()}
-          >
-            Abbrechen
-          </button>
-          <button type="submit" className="primary">
-            {submitLabels[ui.type] ?? "Bestätigen"}
+          {!relogin && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => {
+                setMode(mode === "login" ? "register" : "login");
+                setMessage(null);
+              }}
+            >
+              {mode === "login" ? "Konto anlegen" : "Zur Anmeldung"}
+            </button>
+          )}
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? "Bitte warten ..." : mode === "login" ? "Anmelden" : "Anlegen"}
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString("de-DE", {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+function AccountDialog({ onClose }: { onClose: () => void }) {
+  useBackHandler(true, onClose);
+  const status = useSyncStatus();
+  const pending = useLiveQuery(() => db.outbox.count(), [], 0);
+  const [message, setMessage] = useState<{ type: string; text: string } | null>(
+    null
+  );
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  let state: string;
+  if (status.syncing) state = "Wird abgeglichen ...";
+  else if (status.offline) state = "Offline. Einträge werden lokal gespeichert.";
+  else if (status.error) state = `Fehler beim Abgleich: ${status.error}`;
+  else if (status.lastSync) state = `Abgeglichen um ${formatTime(status.lastSync)}`;
+  else state = "Noch nicht abgeglichen";
+
+  async function onImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const { counts } = await importBackup(file);
+      setMessage({
+        type: "info",
+        text: `Importiert: ${counts.strengthAreas} Bereiche, ${counts.strengthExercises} Übungen, ${counts.strengthSets} Sätze, ${counts.hangboardSets} Hangboard-Einträge. Sie werden jetzt hochgeladen.`
+      });
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
+  async function doLogout() {
+    await logout();
+    onClose();
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <div className="modal card" role="dialog" aria-modal="true">
+        <h2 className="modal-title">Konto</h2>
+        <p className="modal-text">Angemeldet als {status.player?.name}</p>
+        <p className="modal-text">{state}</p>
+        <p className="modal-text">
+          {pending > 0
+            ? `${pending} Änderung${pending === 1 ? "" : "en"} noch nicht hochgeladen`
+            : "Alle Änderungen sind hochgeladen."}
+        </p>
+        {message && (
+          <p className={"modal-alert " + message.type}>{message.text}</p>
+        )}
+        {confirmLogout && (
+          <p className="modal-alert warning">
+            {pending > 0
+              ? `Achtung: ${pending} Änderungen sind noch nicht hochgeladen und gehen beim Abmelden verloren. Wirklich abmelden?`
+              : "Beim Abmelden werden die Daten auf diesem Gerät entfernt. Auf dem Server bleiben sie erhalten. Wirklich abmelden?"}
+          </p>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={onImport}
+        />
+        <div className="modal-actions account-actions">
+          <button type="button" className="ghost" onClick={() => void syncNow()}>
+            Jetzt abgleichen
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => fileRef.current?.click()}
+          >
+            Sicherung importieren
+          </button>
+          {confirmLogout ? (
+            <button type="button" className="danger-button" onClick={doLogout}>
+              Ja, abmelden
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setConfirmLogout(true)}
+            >
+              Abmelden
+            </button>
+          )}
+          <button type="button" className="primary" onClick={onClose}>
+            Schließen
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -383,6 +551,7 @@ function ConfirmDialog({
   request: ConfirmRequest;
   onClose: () => void;
 }) {
+  useBackHandler(true, onClose);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -449,6 +618,7 @@ function EditNameDialog({
   request: EditNameRequest;
   onClose: () => void;
 }) {
+  useBackHandler(true, onClose);
   const [value, setValue] = useState(request.value);
   const [busy, setBusy] = useState(false);
   const trimmedValue = value.trim();
@@ -519,28 +689,24 @@ function EditNameDialog({
   );
 }
 
-function AccountButton() {
-  const user = useObservable(db.cloud.currentUser);
-
-  if (user?.isLoggedIn) {
-    return (
-      <button
-        className="account"
-        onClick={() => db.cloud.logout()}
-        title={user.email ?? undefined}
-        aria-label="Abmelden"
-      >
-        <span className="account-label">Abmelden</span>
-      </button>
-    );
-  }
+function AccountButton({ onOpen }: { onOpen: () => void }) {
+  const status = useSyncStatus();
+  const pending = useLiveQuery(() => db.outbox.count(), [], 0);
+  const problem = status.error != null || status.needsLogin;
+  const label = problem
+    ? "Sync-Fehler"
+    : pending > 0
+      ? status.offline
+        ? `Offline · ${pending}`
+        : `Lädt hoch · ${pending}`
+      : status.player?.name ?? "Konto";
   return (
     <button
-      className="account"
-      onClick={() => db.cloud.login()}
-      aria-label="Anmelden"
+      className={"account" + (problem ? " account-problem" : "")}
+      onClick={onOpen}
+      aria-label="Konto und Abgleich"
     >
-      <span className="account-label">Anmelden</span>
+      <span className="account-label">{label}</span>
     </button>
   );
 }

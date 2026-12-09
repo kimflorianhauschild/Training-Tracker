@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBackHandler } from "./back";
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
@@ -38,6 +39,7 @@ export default function DatePicker({
   const { y, m } = parseISO(value);
   const [view, setView] = useState({ year: y, month: m }); // month 1–12
   const ref = useRef<HTMLDivElement>(null);
+  useBackHandler(open, () => setOpen(false));
 
   // Bei Wertänderung von außen die Monatsansicht angleichen.
   useEffect(() => {
