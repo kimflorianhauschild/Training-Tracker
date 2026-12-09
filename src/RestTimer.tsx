@@ -30,7 +30,8 @@ export function restSeconds(): number {
 }
 
 export function restTimerEnabled(): boolean {
-  return localStorage.getItem(ENABLED_KEY) !== "0";
+  // Standardmäßig aus; erst nach Einschalten im Konto-Fenster aktiv.
+  return localStorage.getItem(ENABLED_KEY) === "1";
 }
 
 export function setRestTimerEnabled(on: boolean) {

@@ -368,7 +368,7 @@ export default function StrengthExerciseView({
   }
 
   const moreSummary = [
-    date === todayIso ? "heute" : formatShortDate(date),
+    date === todayIso ? "Heute" : formatShortDate(date),
     isPr ? "PR" : "kein PR",
     notes.trim() ? `„${notes.trim()}“` : "keine Notiz"
   ].join(" · ");
@@ -412,7 +412,7 @@ export default function StrengthExerciseView({
           aria-expanded={moreOpen}
           onClick={() => setMoreOpen((o) => !o)}
         >
-          <span>Mehr: {moreSummary}</span>
+          <span>{moreSummary}</span>
           <span className={"more-chevron" + (moreOpen ? " open" : "")} aria-hidden="true">
             ›
           </span>
