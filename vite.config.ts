@@ -14,7 +14,7 @@ export default defineConfig({
       manifest: {
         name: "Training Tracker",
         short_name: "Training",
-        description: "Fortschritt bei Kraftsport und Hangboard festhalten",
+        description: "Fortschritt im Kraftsport festhalten",
         theme_color: "#111827",
         background_color: "#111827",
         display: "standalone",
