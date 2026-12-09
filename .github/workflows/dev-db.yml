@@ -1,0 +1,116 @@
+name: Dev-Datenbank einrichten / auffüllen
+# Eigene D1-Datenbank "training-tracker-dev" für den Branch dev und alle Vorschauen.
+# - Legt sie an, falls es sie noch nicht gibt, und füllt sie dann einmal mit einer
+#   Kopie der Live-Daten (die Live-Datenbank wird dabei nur gelesen).
+# - Wendet neue Migrationen auf die Dev-Datenbank an (automatisch bei Push auf dev).
+# - Manuell mit "Dev-Datenbank neu befüllen": Dev-Datenbank leeren und frisch kopieren.
+# Schreibt NIE in die Live-Datenbank "training-tracker".
+# Braucht die Repository-Secrets CLOUDFLARE_API_TOKEN (Recht: Account → D1 → Edit)
+# und CLOUDFLARE_ACCOUNT_ID.
+on:
+  push:
+    branches: [dev]
+    paths: ["migrations/**", ".github/workflows/dev-db.yml"]
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: "Dev-Datenbank leeren und neu mit einer Kopie der Live-Daten füllen"
+        type: boolean
+        default: false
+concurrency: dev-db
+jobs:
+  dev-db:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      LIVE_DB: training-tracker
+      DEV_DB: training-tracker-dev
+      CONFIG: wrangler.dev-db.toml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Sicherheitscheck (Ziel ist nicht die Live-Datenbank)
+        run: |
+          if [ "$DEV_DB" = "$LIVE_DB" ] || [ "${DEV_DB%-dev}" = "$DEV_DB" ]; then
+            echo "DEV_DB muss auf -dev enden und darf nicht die Live-Datenbank sein"; exit 1
+          fi
+
+      - name: Dev-Datenbank anlegen, falls nötig
+        id: ensure
+        run: |
+          find_id() {
+            npx wrangler d1 list --json | node -e '
+              const list = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const db = list.find((d) => d.name === process.argv[1]);
+              console.log(db ? db.uuid ?? db.id ?? "" : "");' "$1"
+          }
+          DEV_ID=$(find_id "$DEV_DB")
+          CREATED=false
+          if [ -z "$DEV_ID" ]; then
+            npx wrangler d1 create "$DEV_DB" --location weur --update-config=false
+            DEV_ID=$(find_id "$DEV_DB")
+            CREATED=true
+          fi
+          LIVE_ID=$(find_id "$LIVE_DB")
+          if [ -z "$DEV_ID" ] || [ -z "$LIVE_ID" ] || [ "$DEV_ID" = "$LIVE_ID" ]; then
+            echo "Datenbank-IDs unklar (dev: '$DEV_ID', live: '$LIVE_ID')"; exit 1
+          fi
+          # Eigene Konfiguration nur für diesen Lauf; die Live-Datenbank steht nur zum Lesen darin.
+          cat > "$CONFIG" <<EOF
+          name = "training-tracker-db-tool"
+          compatibility_date = "2026-12-01"
+          [[d1_databases]]
+          binding = "LIVE"
+          database_name = "$LIVE_DB"
+          database_id = "$LIVE_ID"
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "$DEV_DB"
+          database_id = "$DEV_ID"
+          migrations_dir = "migrations"
+          EOF
+          echo "created=$CREATED" >> "$GITHUB_OUTPUT"
+          echo "Dev-Datenbank: $DEV_DB, ID $DEV_ID (neu angelegt: $CREATED)"
+          {
+            echo "### Dev-Datenbank"
+            echo "- Name: \`$DEV_DB\`"
+            echo "- ID: \`$DEV_ID\`"
+            echo "- Neu angelegt: $CREATED"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dev-Datenbank leeren
+        if: ${{ inputs.refresh }}
+        run: |
+          TABLES=$(npx wrangler d1 execute "$DEV_DB" --config "$CONFIG" --remote --json --command \
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'sqlite_%'" \
+            | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); for (const row of r[0].results) console.log(row.name)')
+          if [ -z "$TABLES" ]; then echo "Dev-Datenbank ist schon leer"; exit 0; fi
+          {
+            echo "PRAGMA defer_foreign_keys = on;"
+            for t in $TABLES; do echo "DROP TABLE IF EXISTS \"$t\";"; done
+          } > drop.sql
+          cat drop.sql
+          npx wrangler d1 execute "$DEV_DB" --config "$CONFIG" --remote --file drop.sql --yes
+          npx wrangler d1 execute "$DEV_DB" --config "$CONFIG" --remote --yes \
+            --command "DELETE FROM sqlite_sequence" || true
+
+      - name: Kopie der Live-Daten in die Dev-Datenbank laden
+        if: ${{ steps.ensure.outputs.created == 'true' || inputs.refresh }}
+        run: |
+          npx wrangler d1 export "$LIVE_DB" --config "$CONFIG" --remote --output live.sql -y
+          npx wrangler d1 execute "$DEV_DB" --config "$CONFIG" --remote --file live.sql --yes
+          rm live.sql
+
+      - name: Migrationen auf die Dev-Datenbank anwenden
+        run: npx wrangler d1 migrations apply "$DEV_DB" --config "$CONFIG" --remote
+
+      - name: Bestand in der Dev-Datenbank
+        run: |
+          npx wrangler d1 execute "$DEV_DB" --config "$CONFIG" --remote --command \
+            "SELECT (SELECT COUNT(*) FROM players) AS konten, (SELECT COUNT(*) FROM records) AS datensaetze"
