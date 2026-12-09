@@ -31,41 +31,140 @@ body {
 .app {
   max-width: 640px;
   margin: 0 auto;
-  padding: env(safe-area-inset-top) 16px 32px;
+  padding: 0 16px calc(32px + env(safe-area-inset-bottom));
 }
 
+/* Kopfzeile bleibt beim Scrollen oben stehen */
 .header {
-  padding: 20px 0 8px;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  margin: 0 -16px 12px;
+  padding: calc(env(safe-area-inset-top) + 10px) 10px 10px 6px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--card);
 }
 
 .header-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.header-spacer {
+  width: 10px;
+  flex: 0 0 auto;
+}
+
+.header-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.header-sub {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.2;
 }
 
 .header h1 {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: 1.35rem;
+  line-height: 1.25;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.icon-button {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.icon-button:active {
+  background: var(--card);
+}
+
+.icon-button.awake {
+  color: var(--muted);
+}
+
+.icon-button.awake.on {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.18);
+  box-shadow: inset 0 0 0 1px var(--accent-strong);
+}
+
+.edit-toggle {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.edit-toggle.on {
+  background: var(--accent-strong);
+  color: #fff;
+  padding: 0 18px;
+}
+
 .account {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  max-width: 150px;
   background: var(--card);
   border: 1px solid var(--card-2);
-  color: var(--accent);
-  border-radius: 10px;
-  min-width: 88px;
-  padding: 10px 12px;
+  color: var(--text);
+  border-radius: 19px;
+  padding: 0 12px;
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.account-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status, var(--muted));
+}
+
+.account.tone-warn {
+  color: #fbbf24;
+}
+
+.account.tone-busy .account-dot {
+  animation: status-pulse 1s ease-in-out infinite alternate;
 }
 
 .account:focus-visible {
@@ -264,12 +363,15 @@ button.primary:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--card);
-  border: 1px solid var(--card-2);
-  border-radius: 12px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
   color: var(--muted);
   font-size: 1.2rem;
-  padding: 0 12px;
+  padding: 0;
   cursor: grab;
   touch-action: none;
 }
@@ -739,7 +841,7 @@ button.primary:active {
   font-weight: 600;
 }
 
-.account-problem {
+.account.tone-error {
   color: var(--danger);
   border-color: var(--danger);
 }
@@ -951,4 +1053,656 @@ button.primary:active {
 
 .account-confirm-actions button {
   flex: 1;
+}
+
+/* ---------- Listen ---------- */
+
+.list-screen {
+  padding-bottom: 88px; /* Platz für den Anlegen-Knopf */
+}
+
+.list-main {
+  min-height: 64px;
+  padding: 10px 16px;
+  border-color: transparent;
+  border-radius: 14px;
+}
+
+.list-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.list-name {
+  font-weight: 600;
+}
+
+.list-meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-item.editing {
+  align-items: center;
+  gap: 6px;
+  min-height: 60px;
+  padding: 0 6px;
+  background: var(--card);
+  border-radius: 14px;
+  touch-action: manipulation;
+}
+
+.edit-row-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-action {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 10px;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.row-action.rename {
+  background: var(--card-2);
+  color: var(--accent);
+}
+
+.row-action.delete {
+  background: rgba(248, 113, 113, 0.14);
+  color: var(--danger);
+}
+
+.edit-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.fab {
+  position: fixed;
+  right: max(18px, calc((100vw - 640px) / 2 + 18px));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 28px;
+  background: var(--accent-strong);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+/* ---------- Satz eintragen ---------- */
+
+.content {
+  padding-bottom: 8px;
+}
+
+.set-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.segmented-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.segmented {
+  display: flex;
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.segmented button {
+  flex: 1;
+  height: 38px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.segmented button.active {
+  background: var(--accent-strong);
+  color: #fff;
+}
+
+.stepper-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.stepper {
+  display: flex;
+  gap: 8px;
+}
+
+.stepper button {
+  flex: 0 0 64px;
+  height: 56px;
+  border: none;
+  border-radius: 12px;
+  background: #334155;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.stepper button:first-child:last-child {
+  flex: 1;
+}
+
+.stepper button:active {
+  background: #475569;
+}
+
+.stepper input {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  text-align: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  border-radius: 12px;
+}
+
+.time-input {
+  height: 56px;
+  font-size: 1.1rem;
+}
+
+.more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 2px 0;
+  border: none;
+  border-top: 1px solid var(--card-2);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.more-toggle span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more-chevron {
+  font-size: 1.2rem;
+  transition: transform 120ms;
+}
+
+.more-chevron.open {
+  transform: rotate(90deg);
+}
+
+.more-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  color: var(--text);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.switch-row input {
+  appearance: none;
+  width: 50px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 15px;
+  background: #334155;
+  position: relative;
+  cursor: pointer;
+  transition: background 120ms;
+  flex: 0 0 auto;
+}
+
+.switch-row input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 120ms;
+}
+
+.switch-row input:checked {
+  background: var(--accent-strong);
+}
+
+.switch-row input:checked::after {
+  transform: translateX(20px);
+}
+
+.save-set {
+  height: 56px;
+  margin-top: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.today-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.today-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.today-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.today-head span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: #0c4a6e;
+  color: #e0f2fe;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip .pr-badge {
+  color: #7dd3fc;
+}
+
+.today-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.today-meta span {
+  color: #cbd5e1;
+}
+
+.day li {
+  padding: 0;
+}
+
+.entry-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entry-button .entry-note {
+  display: block;
+  margin-top: 2px;
+}
+
+/* ---------- Satz bearbeiten (von unten) ---------- */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.6);
+}
+
+.sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+  animation: sheet-in 160ms ease-out;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.sheet-grip {
+  align-self: center;
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: #475569;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.sheet .segmented,
+.sheet input,
+.sheet .datepicker-trigger {
+  background: var(--bg);
+}
+
+.delete-set {
+  height: 48px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--danger);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheet-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.undo-toast {
+  z-index: 60;
+}
+
+/* ---------- Pausentimer ---------- */
+
+.rest-timer {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 50;
+  max-width: 620px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  background: #172554;
+  border: 1px solid #1d4ed8;
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.rest-timer.done {
+  background: #14532d;
+  border-color: #22c55e;
+}
+
+.rest-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.rest-ring {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rest-ring span {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #172554;
+}
+
+.rest-timer.done .rest-ring span {
+  background: #14532d;
+}
+
+.rest-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.rest-label {
+  color: #93c5fd;
+  font-size: 0.8rem;
+}
+
+.rest-time {
+  font-size: 1.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.rest-total {
+  color: #93c5fd;
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+.rest-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rest-actions button {
+  height: 46px;
+  border: none;
+  border-radius: 12px;
+  background: #1e3a8a;
+  color: #e0f2fe;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rest-actions .rest-done {
+  background: var(--accent-strong);
+  color: #fff;
+}
+
+.rest-actions button:disabled {
+  opacity: 0.5;
+}
+
+.account-switch .row-label {
+  flex: 1;
+}
+
+.history {
+  padding-bottom: 160px; /* Platz für den Pausentimer */
+}
+
+.stepper button.big {
+  font-size: 1.7rem;
+  font-weight: 500;
+}
+
+/* Rückgängig-Hinweis über dem Pausentimer anzeigen */
+body:has(.rest-timer) .undo-toast {
+  bottom: calc(160px + env(safe-area-inset-bottom));
+}
+
+/* ---------- Aktueller PR, gut sichtbar ---------- */
+
+.pr-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(251, 191, 36, 0.06));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pr-hero-icon {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fbbf24;
+  color: #422006;
+}
+
+.pr-hero-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pr-hero-label {
+  color: #fcd34d;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pr-hero-value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-hero-date {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 40%;
+  color: #fde68a;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: right;
+}
+
+.pr-hero-date span {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.pr-badge {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #fbbf24;
+  color: #422006;
+}
+
+.chip .pr-badge {
+  color: #422006;
+}
+
+.day li.is-pr {
+  background: rgba(251, 191, 36, 0.14);
+  box-shadow: inset 3px 0 0 #fbbf24;
 }
