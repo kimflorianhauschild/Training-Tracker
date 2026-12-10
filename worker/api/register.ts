@@ -1,5 +1,6 @@
 import { hashPin, isValidName, isValidPassword } from "../lib/auth";
 import { error, json, readJson, type Handler } from "../lib/http";
+import { issueRecoveryCode } from "../lib/recovery";
 import { startSession } from "../lib/session";
 
 /** Neues Konto anlegen. Erfordert den Einrichtungscode (Secret SETUP_CODE). */
@@ -19,5 +20,13 @@ export const onRequestPost: Handler = async ({ request, env }) => {
   const row = await env.DB.prepare("INSERT INTO players (name, pin_hash) VALUES (?, ?) RETURNING id, name")
     .bind(name, await hashPin(body.pin))
     .first<{ id: number; name: string }>();
-  return startSession(env, row!, json({ player: row }, { status: 201 }));
+  // Wiederherstellungscode für "Passwort vergessen". Schlägt das fehl (etwa weil die
+  // Migration noch nicht gelaufen ist), wird das Konto trotzdem angelegt.
+  let recoveryCode: string | null = null;
+  try {
+    recoveryCode = await issueRecoveryCode(env, row!.id);
+  } catch (e) {
+    console.error("Wiederherstellungscode fehlgeschlagen", e);
+  }
+  return startSession(env, row!, json({ player: row, recoveryCode }, { status: 201 }));
 };
