@@ -5,6 +5,7 @@
 import * as login from "./api/login";
 import * as logout from "./api/logout";
 import * as me from "./api/me";
+import * as prefs from "./api/prefs";
 import * as register from "./api/register";
 import * as sync from "./api/sync";
 import { error, type Env, type Handler } from "./lib/http";
@@ -29,6 +30,7 @@ const routes: Record<string, Route> = {
   "/api/login": login,
   "/api/logout": logout,
   "/api/me": me,
+  "/api/prefs": prefs,
   "/api/register": register,
   "/api/sync": sync,
 };
