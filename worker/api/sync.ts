@@ -66,9 +66,10 @@ export const onRequestPost: Handler = async ({ request, env }) => {
 
   const { results } = await env.DB.prepare(
     `SELECT tbl, id, data, deleted, rev FROM records
-     WHERE player_id = ? AND rev > ? ORDER BY rev LIMIT ?`,
+     WHERE player_id = ? AND rev > ? AND tbl IN (${TABLES.map(() => "?").join(", ")})
+     ORDER BY rev LIMIT ?`,
   )
-    .bind(player.id, since, PULL_LIMIT)
+    .bind(player.id, since, ...TABLES, PULL_LIMIT)
     .all<PulledRow>();
 
   let rows = results;

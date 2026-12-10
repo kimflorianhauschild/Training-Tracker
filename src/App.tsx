@@ -23,6 +23,9 @@ import RestTimer, { restTimerEnabled, setRestTimerEnabled } from "./RestTimer";
 import { exampleExercise, formatRelativeDay, formatSetShort } from "./format";
 import { useKeepAwake, wakeLockSupported } from "./wakeLock";
 import { useBackHandler } from "./back";
+import Tour from "./Tour";
+import { TOUR_STEPS } from "./tourSteps";
+import { markTourSeen, resetTours, useTours, type TourId } from "./tours";
 import {
   ApiError,
   importBackup,
@@ -139,6 +142,37 @@ export default function App() {
   const [editNameRequest, setEditNameRequest] =
     useState<EditNameRequest | null>(null);
   const keepAwake = useKeepAwake(screen.name === "exercise" && !!sync.player);
+  const tours = useTours(sync.player?.id ?? null);
+  const [activeTour, setActiveTour] = useState<TourId | null>(null);
+  const tourForScreen: TourId =
+    screen.name === "areas" ? "start" : screen.name === "exercises" ? "area" : "exercise";
+  const tourBlocked =
+    !sync.player ||
+    sync.needsLogin ||
+    accountOpen ||
+    editMode ||
+    confirmRequest != null ||
+    editNameRequest != null;
+
+  // Einführungs-Tour: beim ersten Besuch einer Seite einmal zeigen (pro Konto gemerkt).
+  // Kurz warten, bis die Listen geladen sind und nichts anderes offen ist.
+  useEffect(() => {
+    if (activeTour || tourBlocked || !tours.ready || tours.seen.has(tourForScreen)) return;
+    const timer = window.setTimeout(() => setActiveTour(tourForScreen), 700);
+    return () => window.clearTimeout(timer);
+  }, [activeTour, tourBlocked, tours, tourForScreen, screens.length]);
+
+  function finishTour() {
+    if (activeTour) markTourSeen(activeTour);
+    setActiveTour(null);
+  }
+
+  function replayTutorial() {
+    resetTours();
+    setAccountOpen(false);
+    setEditMode(false);
+    setScreens([{ name: "areas" }]);
+  }
 
   // Zuletzt offene Seite merken, damit die App nach dem Neustart dort weitermacht.
   useEffect(() => {
@@ -198,6 +232,7 @@ export default function App() {
             <button
               type="button"
               className="icon-button header-back"
+              data-tour="back"
               aria-label="Zurück"
               onClick={goBackScreen}
             >
@@ -214,6 +249,7 @@ export default function App() {
             <button
               type="button"
               className={"icon-button awake" + (keepAwake.enabled ? " on" : "")}
+              data-tour="awake"
               aria-pressed={keepAwake.enabled}
               aria-label={
                 keepAwake.enabled
@@ -230,6 +266,7 @@ export default function App() {
             <button
               type="button"
               className={"edit-toggle" + (editMode ? " on" : "")}
+              data-tour="edit"
               onClick={() => setEditMode((v) => !v)}
             >
               {editMode ? "Fertig" : "Bearbeiten"}
@@ -275,7 +312,15 @@ export default function App() {
 
       <RestTimer />
       {sync.needsLogin && <LoginScreen relogin={sync.player.name} />}
-      {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} />}
+      {accountOpen && (
+        <AccountDialog
+          onClose={() => setAccountOpen(false)}
+          onReplayTutorial={replayTutorial}
+        />
+      )}
+      {activeTour && (
+        <Tour key={activeTour} steps={TOUR_STEPS[activeTour]} onDone={finishTour} />
+      )}
       {confirmRequest && (
         <ConfirmDialog
           request={confirmRequest}
@@ -394,7 +439,13 @@ function formatTime(ms: number): string {
   });
 }
 
-function AccountDialog({ onClose }: { onClose: () => void }) {
+function AccountDialog({
+  onClose,
+  onReplayTutorial
+}: {
+  onClose: () => void;
+  onReplayTutorial: () => void;
+}) {
   useBackHandler(true, onClose);
   const status = useSyncStatus();
   const pending = useLiveQuery(() => db.outbox.count(), [], 0);
@@ -547,6 +598,12 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V3" /><path d="m7 8 5-5 5 5" /><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></svg>
             </span>
             <span className="row-label">Sicherung importieren</span>
+          </button>
+          <button type="button" className="account-row" onClick={onReplayTutorial}>
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6" /><path d="M12 17h.01" /></svg>
+            </span>
+            <span className="row-label">Tutorial erneut ansehen</span>
           </button>
           <button
             type="button"
@@ -767,6 +824,7 @@ function AccountButton({ onOpen }: { onOpen: () => void }) {
     <button
       type="button"
       className={"account tone-" + tone}
+      data-tour="account"
       onClick={onOpen}
       aria-label={`Konto und Abgleich: ${label}`}
       title={label}
@@ -923,7 +981,7 @@ function EditRowActions({
 /** Schwebender Knopf unten rechts zum Anlegen. */
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" className="fab" onClick={onClick}>
+    <button type="button" className="fab" data-tour="add" onClick={onClick}>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       {label}
     </button>
@@ -1048,7 +1106,12 @@ function StrengthAreasView({
       {areas && areas.length === 0 && (
         <div className="card empty-actions">
           <p className="empty">Noch keine Bereiche angelegt.</p>
-          <button type="button" className="primary" onClick={seedDefaults}>
+          <button
+            type="button"
+            className="primary"
+            data-tour="seed"
+            onClick={seedDefaults}
+          >
             Standard-Bereiche hinzufügen
           </button>
         </div>
