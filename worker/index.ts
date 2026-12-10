@@ -2,11 +2,17 @@
  * Cloudflare Worker: beantwortet /api/* mit D1, alles andere liefert die
  * gebaute App aus dist/ (Static Assets, Single-Page-App-Fallback).
  */
+import * as account from "./api/account";
+import * as adminPlayers from "./api/admin/players";
+import * as adminReset from "./api/admin/reset";
 import * as login from "./api/login";
 import * as logout from "./api/logout";
 import * as me from "./api/me";
+import * as password from "./api/password";
 import * as prefs from "./api/prefs";
+import * as recoveryCode from "./api/recovery-code";
 import * as register from "./api/register";
+import * as resetPassword from "./api/reset-password";
 import * as sync from "./api/sync";
 import { error, type Env, type Handler } from "./lib/http";
 
@@ -27,11 +33,17 @@ function blocksLiveData(hostname: string, env: Env): boolean {
 }
 
 const routes: Record<string, Route> = {
+  "/api/account": account,
+  "/api/admin/players": adminPlayers,
+  "/api/admin/reset": adminReset,
   "/api/login": login,
   "/api/logout": logout,
   "/api/me": me,
+  "/api/password": password,
   "/api/prefs": prefs,
+  "/api/recovery-code": recoveryCode,
   "/api/register": register,
+  "/api/reset-password": resetPassword,
   "/api/sync": sync,
 };
 

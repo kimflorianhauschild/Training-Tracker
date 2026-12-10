@@ -23,6 +23,11 @@ import RestTimer, { restTimerEnabled, setRestTimerEnabled } from "./RestTimer";
 import { exampleExercise, formatRelativeDay, formatSetShort } from "./format";
 import { useKeepAwake, wakeLockSupported } from "./wakeLock";
 import { useBackHandler } from "./back";
+import {
+  ChangePasswordDialog,
+  ManageAccountsDialog,
+  RecoveryCodeDialog
+} from "./AccountExtras";
 import Tour from "./Tour";
 import { TOUR_STEPS } from "./tourSteps";
 import { markTourSeen, resetTours, useTours, type TourId } from "./tours";
@@ -31,7 +36,10 @@ import {
   importBackup,
   login,
   logout,
+  fetchAccountInfo,
+  newRecoveryCode,
   register,
+  resetPassword,
   startAutoSync,
   syncNow,
   useSyncStatus
@@ -149,6 +157,7 @@ export default function App() {
   const tourBlocked =
     !sync.player ||
     sync.needsLogin ||
+    sync.recoveryCode != null ||
     accountOpen ||
     editMode ||
     confirmRequest != null ||
@@ -318,6 +327,7 @@ export default function App() {
           onReplayTutorial={replayTutorial}
         />
       )}
+      {sync.recoveryCode && <RecoveryCodeDialog code={sync.recoveryCode} />}
       {activeTour && (
         <Tour key={activeTour} steps={TOUR_STEPS[activeTour]} onDone={finishTour} />
       )}
@@ -338,10 +348,11 @@ export default function App() {
 }
 
 function LoginScreen({ relogin }: { relogin?: string }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "reset">("login");
   const [name, setName] = useState(relogin ?? "");
   const [password, setPassword] = useState("");
   const [setupCode, setSetupCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -351,7 +362,8 @@ function LoginScreen({ relogin }: { relogin?: string }) {
     setMessage(null);
     try {
       if (mode === "login") await login(name.trim(), password);
-      else await register(setupCode, name.trim(), password);
+      else if (mode === "register") await register(setupCode, name.trim(), password);
+      else await resetPassword(name.trim(), recoveryCode, password);
     } catch (err) {
       setMessage(
         err instanceof ApiError
@@ -367,9 +379,20 @@ function LoginScreen({ relogin }: { relogin?: string }) {
     <div className="modal-backdrop">
       <form className="modal card" onSubmit={submit}>
         <h2 className="modal-title">
-          {mode === "login" ? "Anmelden" : "Konto anlegen"}
+          {mode === "login"
+            ? "Anmelden"
+            : mode === "register"
+              ? "Konto anlegen"
+              : "Passwort vergessen"}
         </h2>
-        {relogin && (
+        {mode === "reset" && (
+          <p className="modal-text">
+            Gib deinen Namen und deinen Wiederherstellungscode ein und lege ein
+            neues Passwort fest. Ohne Code kann dir der Verwalter der App ein
+            neues Passwort geben.
+          </p>
+        )}
+        {relogin && mode === "login" && (
           <p className="modal-text">
             Deine Anmeldung ist abgelaufen. Deine Einträge auf diesem Gerät
             bleiben erhalten und werden nach dem Anmelden hochgeladen.
@@ -397,8 +420,22 @@ function LoginScreen({ relogin }: { relogin?: string }) {
             autoFocus={!relogin}
           />
         </label>
+        {mode === "reset" && (
+          <label className="modal-field">
+            Wiederherstellungscode
+            <input
+              value={recoveryCode}
+              onChange={(e) => setRecoveryCode(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              placeholder="XXXX-XXXX-XXXX"
+              required
+            />
+          </label>
+        )}
         <label className="modal-field">
-          Passwort
+          {mode === "reset" ? "Neues Passwort" : "Passwort"}
           <input
             type="password"
             value={password}
@@ -410,13 +447,27 @@ function LoginScreen({ relogin }: { relogin?: string }) {
             autoFocus={!!relogin}
           />
         </label>
+        {mode === "login" && (
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setMode("reset");
+              setPassword("");
+              setMessage(null);
+            }}
+          >
+            Passwort vergessen?
+          </button>
+        )}
         <div className="modal-actions">
-          {!relogin && (
+          {(mode !== "login" || !relogin) && (
             <button
               type="button"
               className="ghost"
               onClick={() => {
                 setMode(mode === "login" ? "register" : "login");
+                setPassword("");
                 setMessage(null);
               }}
             >
@@ -424,7 +475,13 @@ function LoginScreen({ relogin }: { relogin?: string }) {
             </button>
           )}
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Bitte warten ..." : mode === "login" ? "Anmelden" : "Anlegen"}
+            {busy
+              ? "Bitte warten ..."
+              : mode === "login"
+                ? "Anmelden"
+                : mode === "register"
+                  ? "Anlegen"
+                  : "Passwort setzen"}
           </button>
         </div>
       </form>
@@ -453,7 +510,38 @@ function AccountDialog({
     null
   );
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmNewCode, setConfirmNewCode] = useState(false);
+  const [sub, setSub] = useState<"password" | "manage" | null>(null);
+  const [info, setInfo] = useState<{ admin: boolean; hasRecoveryCode: boolean } | null>(null);
   const [timerOn, setTimerOn] = useState(restTimerEnabled);
+
+  // Verwalter? Code vorhanden? Offline einfach weglassen.
+  useEffect(() => {
+    if (status.recoveryCode) return;
+    let alive = true;
+    fetchAccountInfo()
+      .then((i) => alive && setInfo(i))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [status.recoveryCode]);
+
+  async function makeRecoveryCode() {
+    setConfirmNewCode(false);
+    setMessage(null);
+    try {
+      await newRecoveryCode();
+    } catch (err) {
+      setMessage({
+        type: "error",
+        text:
+          err instanceof ApiError
+            ? err.message
+            : "Keine Verbindung zum Server. Bitte später noch einmal versuchen."
+      });
+    }
+  }
   const fileRef = useRef<HTMLInputElement>(null);
 
   let tone: "ok" | "busy" | "warn" | "error";
@@ -605,6 +693,42 @@ function AccountDialog({
             </span>
             <span className="row-label">Tutorial erneut ansehen</span>
           </button>
+          <button type="button" className="account-row" onClick={() => setSub("password")}>
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+            </span>
+            <span className="row-label">Passwort ändern</span>
+          </button>
+          <button
+            type="button"
+            className="account-row"
+            disabled={!info}
+            onClick={() =>
+              info?.hasRecoveryCode ? setConfirmNewCode(true) : void makeRecoveryCode()
+            }
+          >
+            <span className="row-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="8" cy="15" r="4" /><path d="m10.8 12.2 8.2-8.2" /><path d="m17 6 2 2" /><path d="m14 9 2 2" /></svg>
+            </span>
+            <span className="row-label">
+              Wiederherstellungscode
+              {info && (
+                <span className={"row-hint" + (info.hasRecoveryCode ? "" : " warn")}>
+                  {info.hasRecoveryCode
+                    ? "Vorhanden · neuen erstellen"
+                    : "Noch keiner · jetzt erstellen"}
+                </span>
+              )}
+            </span>
+          </button>
+          {info?.admin && (
+            <button type="button" className="account-row" onClick={() => setSub("manage")}>
+              <span className="row-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M17 11.5a3 3 0 1 0 0-6" /><path d="M21.5 20a5.5 5.5 0 0 0-4-5.3" /></svg>
+              </span>
+              <span className="row-label">Konten verwalten</span>
+            </button>
+          )}
           <button
             type="button"
             className="account-row danger"
@@ -616,6 +740,26 @@ function AccountDialog({
             <span className="row-label">Abmelden</span>
           </button>
         </div>
+
+        {confirmNewCode && (
+          <div className="account-confirm">
+            <p>
+              Neuen Wiederherstellungscode erstellen? Der bisherige gilt dann
+              nicht mehr.
+            </p>
+            <div className="account-confirm-actions">
+              <button type="button" className="ghost" onClick={() => setConfirmNewCode(false)}>
+                Abbrechen
+              </button>
+              <button type="button" className="primary" onClick={() => void makeRecoveryCode()}>
+                Neuen Code
+              </button>
+            </div>
+          </div>
+        )}
+
+        {sub === "password" && <ChangePasswordDialog onClose={() => setSub(null)} />}
+        {sub === "manage" && <ManageAccountsDialog onClose={() => setSub(null)} />}
 
         {confirmLogout && (
           <div className="account-confirm">
