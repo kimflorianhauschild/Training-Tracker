@@ -77,6 +77,8 @@ export interface SyncStatus {
   offline: boolean;
   error: string | null;
   lastSync: number | null;
+  /** Gerade erzeugter Wiederherstellungscode, der einmal angezeigt werden muss. */
+  recoveryCode: string | null;
 }
 
 let status: SyncStatus = {
@@ -85,7 +87,8 @@ let status: SyncStatus = {
   syncing: false,
   offline: typeof navigator !== "undefined" && !navigator.onLine,
   error: null,
-  lastSync: null
+  lastSync: null,
+  recoveryCode: null
 };
 const listeners = new Set<() => void>();
 
@@ -200,8 +203,61 @@ export async function login(name: string, password: string) {
 }
 
 export async function register(setupCode: string, name: string, password: string) {
-  const { player: p } = await call<{ player: Player }>("register", { setupCode, name, pin: password });
+  const { player: p, recoveryCode } = await call<{ player: Player; recoveryCode?: string | null }>(
+    "register",
+    { setupCode, name, pin: password }
+  );
   await afterLogin(p);
+  if (recoveryCode) emit({ recoveryCode });
+}
+
+// ---------- Passwort vergessen / ändern, Konten verwalten ----------
+
+/** Mit Wiederherstellungscode ein neues Passwort setzen und dabei anmelden. */
+export async function resetPassword(name: string, code: string, password: string) {
+  const { player: p, recoveryCode } = await call<{ player: Player; recoveryCode: string }>(
+    "reset-password",
+    { name, code, pin: password }
+  );
+  await afterLogin(p);
+  emit({ recoveryCode });
+}
+
+/** Neuen Wiederherstellungscode erzeugen und anzeigen (der alte gilt dann nicht mehr). */
+export async function newRecoveryCode() {
+  const { recoveryCode } = await call<{ recoveryCode: string }>("recovery-code", {});
+  emit({ recoveryCode });
+}
+
+export function dismissRecoveryCode() {
+  emit({ recoveryCode: null });
+}
+
+export interface AccountInfo {
+  admin: boolean;
+  hasRecoveryCode: boolean;
+}
+
+export const fetchAccountInfo = () => call<AccountInfo>("account");
+
+export async function changePassword(current: string, password: string) {
+  await call("password", { current, pin: password });
+}
+
+export interface ManagedPlayer {
+  id: number;
+  name: string;
+  createdAt: string;
+  hasRecoveryCode: boolean;
+  me: boolean;
+}
+
+export async function listPlayers(): Promise<ManagedPlayer[]> {
+  return (await call<{ players: ManagedPlayer[] }>("admin/players")).players;
+}
+
+export async function adminSetPassword(playerId: number, password: string) {
+  await call("admin/reset", { playerId, pin: password });
 }
 
 /** Zahl der Einträge, die noch nicht hochgeladen sind. */

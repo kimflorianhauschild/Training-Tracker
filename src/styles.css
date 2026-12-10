@@ -304,7 +304,7 @@ button.ghost {
 .danger-button:disabled,
 button.ghost:disabled,
 button.primary:disabled {
-  cursor: wait;
+  cursor: default;
   opacity: 0.65;
 }
 
@@ -1007,7 +1007,7 @@ button.primary:active {
 
 .account-row:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: default;
 }
 
 .row-icon {
@@ -1959,4 +1959,51 @@ body:has(.rest-timer) .undo-toast {
   border: none;
   padding-left: 4px;
   padding-right: 4px;
+}
+
+/* ---------- Passwort vergessen / Wiederherstellungscode ---------- */
+
+button.link-button {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.recovery-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.45rem;
+  letter-spacing: 0.08em;
+  text-align: center;
+  padding: 14px 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px dashed var(--accent);
+  color: var(--text);
+  user-select: all;
+}
+
+.row-label .row-hint {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.row-label .row-hint.warn {
+  color: #fbbf24;
+}
+
+.account-row.selected {
+  background: var(--card-2);
+}
+
+.modal-subform {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
