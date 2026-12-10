@@ -12,6 +12,20 @@ import {
   type ManagedPlayer
 } from "./sync";
 
+/** Escape schließt den Dialog (zusätzlich zur Zurück-Geste). */
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+}
+
 const errorText = (err: unknown) =>
   err instanceof ApiError
     ? err.message
@@ -20,7 +34,8 @@ const errorText = (err: unknown) =>
 /** Zeigt einen frisch erzeugten Wiederherstellungscode genau einmal an. */
 export function RecoveryCodeDialog({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  useBackHandler(true, dismissRecoveryCode);
+  useEscape(dismissRecoveryCode);
 
   async function copy() {
     try {
@@ -53,21 +68,8 @@ export function RecoveryCodeDialog({ code }: { code: string }) {
         <button type="button" className="ghost" onClick={copy}>
           {copied ? "Kopiert ✓" : "Code kopieren"}
         </button>
-        <label className="recovery-confirm">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            onChange={(e) => setConfirmed(e.target.checked)}
-          />
-          Ich habe den Code gespeichert
-        </label>
         <div className="modal-actions">
-          <button
-            type="button"
-            className="primary"
-            disabled={!confirmed}
-            onClick={dismissRecoveryCode}
-          >
+          <button type="button" className="primary" onClick={dismissRecoveryCode}>
             Fertig
           </button>
         </div>
@@ -78,6 +80,7 @@ export function RecoveryCodeDialog({ code }: { code: string }) {
 
 export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   useBackHandler(true, onClose);
+  useEscape(onClose);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -165,6 +168,8 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
 /** Nur für den Verwalter: Für ein anderes Konto ein neues Passwort festlegen. */
 export function ManageAccountsDialog({ onClose }: { onClose: () => void }) {
   useBackHandler(true, onClose);
+  useEscape(onClose);
+  const others = (list: ManagedPlayer[]) => list.filter((p) => !p.me);
   const [players, setPlayers] = useState<ManagedPlayer[] | null>(null);
   const [selected, setSelected] = useState<ManagedPlayer | null>(null);
   const [password, setPassword] = useState("");
@@ -216,14 +221,19 @@ export function ManageAccountsDialog({ onClose }: { onClose: () => void }) {
         </p>
         {message && <p className={"modal-alert " + message.type}>{message.text}</p>}
         {!players && !message && <p className="modal-text">Lädt ...</p>}
-        {players && (
+        {players && others(players).length === 0 && (
+          <p className="modal-text">
+            Außer dir gibt es noch keine Konten. Sobald jemand ein Konto
+            anlegt, erscheint es hier.
+          </p>
+        )}
+        {players && others(players).length > 0 && (
           <div className="account-menu">
-            {players.map((p) => (
+            {others(players).map((p) => (
               <button
                 key={p.id}
                 type="button"
                 className={"account-row" + (selected?.id === p.id ? " selected" : "")}
-                disabled={p.me}
                 onClick={() => {
                   setSelected(p);
                   setPassword("");
@@ -232,8 +242,7 @@ export function ManageAccountsDialog({ onClose }: { onClose: () => void }) {
               >
                 <span className="row-label">
                   {p.name}
-                  {p.me && <span className="row-hint"> (du)</span>}
-                  {!p.me && !p.hasRecoveryCode && (
+                  {!p.hasRecoveryCode && (
                     <span className="row-hint">kein Wiederherstellungscode</span>
                   )}
                 </span>

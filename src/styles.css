@@ -304,7 +304,7 @@ button.ghost {
 .danger-button:disabled,
 button.ghost:disabled,
 button.primary:disabled {
-  cursor: wait;
+  cursor: default;
   opacity: 0.65;
 }
 
@@ -1007,7 +1007,7 @@ button.primary:active {
 
 .account-row:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: default;
 }
 
 .row-icon {
@@ -1988,18 +1988,6 @@ button.link-button {
   user-select: all;
 }
 
-.recovery-confirm {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.9rem;
-}
-
-.recovery-confirm input {
-  width: 20px;
-  height: 20px;
-}
-
 .row-label .row-hint {
   display: block;
   font-size: 0.8rem;
@@ -2012,10 +2000,6 @@ button.link-button {
 
 .account-row.selected {
   background: var(--card-2);
-}
-
-.account-row:disabled .row-hint {
-  display: inline;
 }
 
 .modal-subform {
