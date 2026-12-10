@@ -148,7 +148,7 @@ function PerformanceInputs({
 }) {
   return (
     <>
-      <div className="segmented-row">
+      <div className="segmented-row" data-tour="kind">
         <Segmented
           label="Art"
           value={performanceType}
@@ -168,6 +168,7 @@ function PerformanceInputs({
           ]}
         />
       </div>
+      <div data-tour="values" className="tour-group">
       {performanceType === "reps" ? (
         <Stepper
           label="Wiederholungen"
@@ -201,6 +202,7 @@ function PerformanceInputs({
           plusText="+2,5"
         />
       )}
+      </div>
     </>
   );
 }
@@ -409,6 +411,7 @@ export default function StrengthExerciseView({
         <button
           type="button"
           className="more-toggle"
+          data-tour="more"
           aria-expanded={moreOpen}
           onClick={() => setMoreOpen((o) => !o)}
         >
@@ -442,12 +445,12 @@ export default function StrengthExerciseView({
             </label>
           </div>
         )}
-        <button type="submit" className="primary save-set">
+        <button type="submit" className="primary save-set" data-tour="save">
           Satz speichern
         </button>
       </form>
 
-      <section className="card today-card">
+      <section className="card today-card" data-tour="today">
         <div className="today-head">
           <h2>Heute</h2>
           <span>
@@ -493,7 +496,7 @@ export default function StrengthExerciseView({
         )}
       </section>
 
-      <div className="history">
+      <div className="history" data-tour="history">
         <h2>Verlauf</h2>
         {grouped.length === 0 ? (
           <p className="empty">Noch keine Einträge für diese Übung.</p>
